@@ -2,6 +2,12 @@
 
 Run a travelling shop across five towns. The first day opens in Cinderwick with 300 crowns and three stocked tables. A full trading day lasts four minutes at normal speed. Menus and hidden tabs pause the clock. The settings cog controls sound and lets you reset your shop.
 
+## The waterfront
+
+Tap the canal to leave ripples and scatter gulls. Look for a delivery cart carrying your latest purchase after you close Trade. Dock workers wave as the cart passes. A sale briefly lights up the local landmark. These effects leave the shop economy unchanged.
+
+The five towns have their own animated landmarks, weather and evening light. The harbour pauses with the game and respects the device’s reduced motion preference. Turn it off in Settings → Harbour motion. This choice is saved locally.
+
 ## First route
 
 Read the Gazette, then order Cinderwick heatstones in Trade. Open Stock, tap Heatstone under All inventory and lock some for the next town. Tap Shop open to finish early, pick Highvault on the map and travel. Release the heatstones in Stock, select a display and tap Fill table and Match price. Apply your changes, then open the shop.
@@ -17,6 +23,6 @@ Read the Gazette, then order Cinderwick heatstones in Trade. Open Stock, tap Hea
 
 ## Development
 
-Use Node.js 24. Run `npm ci`, then `npm run dev`. Run `npm test` for market rules and `npm run build` for TypeScript and production assets. Run `npm run integration` after building to exercise the bundled game in an emulated DOM. Serve dist at the web root. The optional Playwright scripts use a local Chromium and local test server.
+Use Node.js 24. Run `npm ci`, then `npm run dev`. Run `npm test` for market rules and harbour rendering tests and `npm run build` for TypeScript and production assets. Run `npm run integration` after building to exercise the bundled game in an emulated DOM. Serve dist at the web root. The optional Playwright scripts use a local Chromium and local test server.
 
-The economy and save migration live in src/market.ts. The shop, responsive sprite positions and customer paths live in src/scene.ts. The interface and clock are in src/main.ts. All art, fonts and sound effects run locally. The illustrated shop uses preset movement paths. Free furniture placement and staff are outside this phase.
+The economy and save migration live in src/market.ts. The shop, responsive sprite positions and customer paths live in src/scene.ts. The waterfront renderer lives in src/waterfront.ts and its event handling in src/harbour.ts. The interface and clock are in src/main.ts. All art, fonts and sound effects run locally. The illustrated shop uses preset movement paths. Free furniture placement and staff are outside this phase.

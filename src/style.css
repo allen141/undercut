@@ -1748,3 +1748,33 @@ article h4 {
     display: none;
   }
 }
+#sky {
+  display: block;
+  background-color: transparent;
+  overflow: hidden;
+  isolation: isolate;
+  cursor: pointer;
+  z-index: 1;
+}
+#sky canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+#sky canvas[hidden] {
+  display: none;
+}
+#sky:disabled {
+  opacity: 1;
+  cursor: default;
+}
+#sky:active:not(:disabled) {
+  filter: none;
+}
+#air.still i {
+  animation-play-state: paused;
+}
+.noMotion #air {
+  display: none;
+}

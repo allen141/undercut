@@ -65,6 +65,13 @@ function start() {
   return { act, read, document, sheet, clock };
 }
 const { act, read, document, sheet, clock } = start();
+act("settings");
+act("animate");
+assert.equal(JSON.parse(storage.get("crooked-ledger-1")).animated, false);
+assert.ok(document.getElementById("game").classList.contains("noMotion"));
+act("animate");
+assert.equal(JSON.parse(storage.get("crooked-ledger-1")).animated, true);
+act("close");
 act("gazette");
 assert.match(sheet.textContent, /north pass/);
 act("map");

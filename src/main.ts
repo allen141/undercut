@@ -1,3 +1,4 @@
+import { harbour } from "./harbour.ts";
 import "@fontsource/alegreya/latin-500.css";
 import "@fontsource/alegreya/latin-700.css";
 import "@fontsource/alegreya-sc/latin-700.css";
@@ -44,7 +45,8 @@ import {
 const key = "crooked-ledger-1";
 let s: State = create(),
   speed = 1,
-  muted = false;
+  muted = false,
+  animated = true;
 try {
   const raw = localStorage.getItem(key);
   if (raw) {
@@ -52,6 +54,7 @@ try {
     s = restore(save.s);
     speed = save.speed;
     muted = save.muted;
+    animated = save.animated !== false;
   }
 } catch {}
 // Customers who were already carrying goods check out on reload.
@@ -69,7 +72,7 @@ function toast(msg: string) {
 }
 function save() {
   try {
-    localStorage.setItem(key, JSON.stringify({ s, speed, muted }));
+    localStorage.setItem(key, JSON.stringify({ s, speed, muted, animated }));
   } catch {
     toast("Saving unavailable in this browser");
   }
@@ -128,12 +131,15 @@ const btn = (
   `<button data-do="${a}" data-i="${i}" class="${cls}" ${disabled ? "disabled" : ""} ${title ? 'aria-label="' + title + '"' : ""}>${inner}</button>`;
 const money = (n: number) =>
   '<span class="money">' + coin + n.toLocaleString("en-US") + "</span>";
+const portScene = harbour(() => s);
+get("game").classList.toggle("noMotion", !animated);
 const sceneGame = scene(
   () => s,
   (kind) => {
     play(kind);
     if (kind !== "sell") sceneGame.tables();
     if (kind === "sell") {
+      portScene?.sold();
       const good = goods[s.history[0].id];
       if (
         good.home !== s.town &&
@@ -1146,6 +1152,17 @@ function settings() {
     "settings",
     "The Crooked Ledger",
     row("Sound effects", btn("sound", muted ? "Off" : "On", 0, "secondary")) +
+      row(
+        "Harbour motion",
+        btn("animate", animated ? "On" : "Off", 0, "secondary"),
+      ) +
+      (matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? note(
+            "Reduced motion is enabled on this device. The harbour stays still.",
+          )
+        : note(
+            "Tap the waterfront to send gulls into the air. Watch the quay after a wholesale order.",
+          )) +
       sub("The merchant’s guide") +
       note(
         "Tap a display to choose its goods and selling price. Lower prices attract more buyers. Repeated sales gradually satisfy local demand.",
@@ -1339,6 +1356,7 @@ document.addEventListener("click", (e) => {
       break;
     case "buy":
       if (buy(s, selection, qty)) {
+        portScene?.delivery(selection, qty);
         play("buy");
         save();
         refresh();
@@ -1440,6 +1458,12 @@ document.addEventListener("click", (e) => {
     case "settings":
       settings();
       break;
+    case "animate":
+      animated = !animated;
+      get("game").classList.toggle("noMotion", !animated);
+      save();
+      settings();
+      break;
     case "sound":
       muted = !muted;
       save();
@@ -1525,6 +1549,7 @@ function tick(now: number) {
       mark = now;
     }
   }
+  if (!document.hidden) portScene?.frame(dt, speed, animated, sheet.open);
   requestAnimationFrame(tick);
 }
 window.addEventListener("pagehide", save);
