@@ -1,3 +1,4 @@
+import { soundscape, restoreMix, type Mix } from "./audio.ts";
 import { harbour } from "./harbour.ts";
 import "@fontsource/alegreya/latin-500.css";
 import "@fontsource/alegreya/latin-700.css";
@@ -46,6 +47,7 @@ const key = "crooked-ledger-1";
 let s: State = create(),
   speed = 1,
   muted = false,
+  mix = restoreMix(),
   animated = true;
 try {
   const raw = localStorage.getItem(key);
@@ -53,7 +55,8 @@ try {
     const save = JSON.parse(raw);
     s = restore(save.s);
     speed = save.speed;
-    muted = save.muted;
+    muted = !!save.muted;
+    mix = restoreMix(save.mix);
     animated = save.animated !== false;
   }
 } catch {}
@@ -72,38 +75,23 @@ function toast(msg: string) {
 }
 function save() {
   try {
-    localStorage.setItem(key, JSON.stringify({ s, speed, muted, animated }));
+    localStorage.setItem(
+      key,
+      JSON.stringify({ s, speed, muted, animated, mix }),
+    );
   } catch {
     toast("Saving unavailable in this browser");
   }
 }
-let ctx: AudioContext | undefined;
-function play(kind = "click") {
-  if (muted || !ctx) return;
-  const notes: Record<string, number[]> = {
-    click: [470],
-    sell: [880, 1320, 1760],
-    buy: [540, 400],
-    open: [440, 659, 880],
-    close: [659, 523, 440],
-  };
-  notes[kind]?.forEach((freq, i) => {
-    const c = ctx!,
-      o = c.createOscillator(),
-      g = c.createGain(),
-      start = c.currentTime + 0.095 * i;
-    o.frequency.value = freq;
-    g.gain.setValueAtTime(0.0001, start);
-    g.gain.exponentialRampToValueAtTime(0.048, start + 0.009);
-    g.gain.exponentialRampToValueAtTime(
-      0.0001,
-      start + (kind === "click" ? 0.075 : 0.6),
-    );
-    o.connect(g).connect(c.destination);
-    o.start(start);
-    o.stop(start + 0.65);
-  });
-}
+const promptSound = get("startSound") as HTMLButtonElement;
+const audio = soundscape(
+  mix,
+  () => muted,
+  (visible) => {
+    promptSound.hidden = !visible;
+  },
+);
+const { play } = audio;
 const svg = (d: string) =>
   '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' +
   d +
@@ -136,7 +124,7 @@ get("game").classList.toggle("noMotion", !animated);
 const sceneGame = scene(
   () => s,
   (kind) => {
-    play(kind);
+    if (kind !== "miss") play(kind);
     if (kind !== "sell") sceneGame.tables();
     if (kind === "sell") {
       portScene?.sold();
@@ -1147,11 +1135,40 @@ function closing() {
     ) + (end ? "" : btn("close", "Keep trading", 0, "secondary")),
   );
 }
+function volume(key: keyof Mix, label: string) {
+  return `<label class="row volume"><span>${label}</span><input type="range" min="0" max="100" step="1" value="${mix[key]}" data-mix="${key}" aria-label="${label}"><output>${mix[key]}%</output></label>`;
+}
+sheet.addEventListener("input", (e) => {
+  const input = e.target as HTMLInputElement;
+  const key = input.dataset.mix as keyof Mix;
+  if (!key || !Object.prototype.hasOwnProperty.call(mix, key)) return;
+  mix[key] = Number(input.value);
+  input.nextElementSibling!.textContent = input.value + "%";
+  audio.gesture();
+  audio.update();
+  save();
+});
 function settings() {
   show(
     "settings",
     "The Crooked Ledger",
-    row("Sound effects", btn("sound", muted ? "Off" : "On", 0, "secondary")) +
+    row(
+      "Game audio",
+      btn(
+        "sound",
+        muted ? "Off" : "On",
+        0,
+        "secondary",
+        false,
+        muted ? "Unmute game audio" : "Mute game audio",
+      ),
+    ) +
+      volume("music", "Music") +
+      volume("harbour", "Harbour") +
+      volume("effects", "Shop effects") +
+      (muted
+        ? note("Game audio is muted. Switch it on to hear your mix.")
+        : "") +
       row(
         "Harbour motion",
         btn("animate", animated ? "On" : "Off", 0, "secondary"),
@@ -1196,12 +1213,20 @@ function finish() {
   play("close");
   closing();
 }
+// Touch browsers may omit a click on the non-interactive parts of the shop.
+document.addEventListener("pointerup", (e) => {
+  if (!(e.target as Element).closest("button,input,select")) audio.gesture();
+});
 document.addEventListener("click", (e) => {
-  const el = (e.target as Element).closest<HTMLButtonElement>("[data-do]");
+  const target = e.target as Element;
+  const el = target.closest<HTMLButtonElement>("[data-do]");
+  if (el?.dataset.do !== "sound") audio.gesture();
+  if (target.closest("#sky")) play("splash");
   if (!el) return;
-  if (!ctx && window.AudioContext) ctx = new AudioContext();
-  if (ctx?.state === "suspended") void ctx.resume();
-  play();
+  if (el.dataset.do !== "sound")
+    play(
+      ["gazette", "ledger", "map"].includes(el.dataset.do!) ? "paper" : "click",
+    );
   const i = Number(el.dataset.i);
   if (
     s.phase === "closed" &&
@@ -1466,6 +1491,9 @@ document.addEventListener("click", (e) => {
       break;
     case "sound":
       muted = !muted;
+      if (!muted) audio.gesture();
+      audio.update();
+      if (!muted) play("sell");
       save();
       settings();
       break;
@@ -1529,6 +1557,7 @@ document.addEventListener("keydown", (e) => {
     e.target === document.body
   ) {
     e.preventDefault();
+    audio.gesture();
     speed = speed ? 0 : 1;
     refresh();
   }
@@ -1540,6 +1569,7 @@ function tick(now: number) {
   last = now;
   if (!document.hidden && !sheet.open && speed && s.phase === "open") {
     s.elapsed = Math.min(duration, s.elapsed + dt * speed);
+    audio.townSounds(s.town);
     sceneGame.step();
     if (s.elapsed >= duration) finish();
     if (get("time").textContent !== time(s.elapsed))
@@ -1552,8 +1582,13 @@ function tick(now: number) {
   if (!document.hidden) portScene?.frame(dt, speed, animated, sheet.open);
   requestAnimationFrame(tick);
 }
-window.addEventListener("pagehide", save);
+window.addEventListener("pagehide", () => {
+  save();
+  audio.visibility(true);
+});
+window.addEventListener("pageshow", () => audio.visibility(document.hidden));
 document.addEventListener("visibilitychange", () => {
+  audio.visibility(document.hidden);
   if (document.hidden) save();
 });
 hud();

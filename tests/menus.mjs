@@ -66,6 +66,16 @@ function start() {
 }
 const { act, read, document, sheet, clock } = start();
 act("settings");
+assert.equal(sheet.querySelectorAll("input[data-mix]").length, 3);
+const music = sheet.querySelector('[data-mix="music"]');
+music.value = "23";
+music.dispatchEvent(new document.defaultView.Event("input", { bubbles: true }));
+assert.equal(music.nextElementSibling.textContent, "23%");
+assert.equal(JSON.parse(storage.get("crooked-ledger-1")).mix.music, 23);
+act("sound");
+assert.equal(JSON.parse(storage.get("crooked-ledger-1")).muted, true);
+act("sound");
+assert.equal(JSON.parse(storage.get("crooked-ledger-1")).muted, false);
 act("animate");
 assert.equal(JSON.parse(storage.get("crooked-ledger-1")).animated, false);
 assert.ok(document.getElementById("game").classList.contains("noMotion"));
@@ -125,6 +135,9 @@ act("close");
 const reload = start();
 assert.match(reload.document.getElementById("hud").textContent, /Highvault/);
 assert.ok(reload.read().history.length);
+reload.act("settings");
+assert.equal(reload.sheet.querySelector('[data-mix="music"]').value, "23");
+reload.act("close");
 console.log(
   "Built application passed new game, newspaper, routes, catalogue, bulk order, reserve, shelf changes, payments, expansion, travel, checkout, price graph, history and reload",
 );

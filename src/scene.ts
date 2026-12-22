@@ -68,7 +68,7 @@ type Walker = {
 };
 export function scene(
   state: () => State,
-  changed: (sound: string) => void,
+  changed: (sound: "sell" | "pick" | "miss") => void,
   coinFly: (value: string) => void,
 ) {
   let walkers: Walker[] = [],

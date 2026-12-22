@@ -1,12 +1,12 @@
 {
   "name": "the-crooked-ledger",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "node --experimental-strip-types tests/market.test.mjs && node --experimental-strip-types tests/phase2.test.mjs && node --experimental-strip-types tests/harbour.test.mjs",
+    "test": "node --experimental-strip-types tests/market.test.mjs && node --experimental-strip-types tests/phase2.test.mjs && node --experimental-strip-types tests/harbour.test.mjs && node --experimental-strip-types tests/audio.test.mjs",
     "check": "node tests/play.mjs && node tests/routes.mjs",
     "integration": "node tests/menus.mjs"
   },

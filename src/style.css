@@ -1778,3 +1778,51 @@ article h4 {
 .noMotion #air {
   display: none;
 }
+#startSound {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  gap: 9px;
+  z-index: 31;
+  bottom: calc(97px + var(--safe));
+  padding: 8px 16px;
+  min-height: 42px;
+  font: 700 17px var(--serif);
+  white-space: nowrap;
+}
+#startSound svg {
+  color: var(--gold);
+}
+#startSound[hidden] {
+  display: none;
+}
+@media (max-aspect-ratio: 1/1) {
+  #startSound {
+    bottom: calc(80px + clamp(32px, 9.3vw, 56px) + var(--safe));
+  }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  #startSound {
+    bottom: 74px;
+    min-height: 34px;
+    padding: 4px 12px;
+  }
+}
+.volume {
+  display: grid;
+  grid-template-columns: 6em 1fr 2.6em;
+}
+.volume input {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  height: 36px;
+  accent-color: #21594e;
+  color-scheme: light;
+  cursor: pointer;
+}
+.volume output {
+  font: 600 16px "Source Sans 3";
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

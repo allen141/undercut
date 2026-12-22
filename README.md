@@ -2,6 +2,12 @@
 
 Run a travelling shop across five towns. The first day opens in Cinderwick with 300 crowns and three stocked tables. A full trading day lasts four minutes at normal speed. Menus and hidden tabs pause the clock. The settings cog controls sound and lets you reset your shop.
 
+## Sound
+
+Tap the shop or the sound prompt to start playback. Browsers require a gesture on each fresh load. Settings → Game audio toggles all sound. Adjust Music, Harbour and Shop effects independently. The mix and previous mute preference are saved locally. Switching tabs suspends playback.
+
+The score “The Ferryman’s Key”, the waterfront loop and the 13 short cues are bundled in public/audio. The shop plays each industrial sound on its own schedule. Highvault has crystal chimes, Gloamford has looms, Thornmere has bubbling brews, Mirehaven has harbour bells and Cinderwick has hammer blows. The audio assets are prebuilt. To render them again from scratch, run `python3 sound/render.py` with NumPy, SciPy and FFmpeg installed. The playback code is in src/audio.ts. The control tests use simulated Web Audio.
+
 ## The waterfront
 
 Tap the canal to leave ripples and scatter gulls. Look for a delivery cart carrying your latest purchase after you close Trade. Dock workers wave as the cart passes. A sale briefly lights up the local landmark. These effects leave the shop economy unchanged.
