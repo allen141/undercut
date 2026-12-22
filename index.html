@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#142326" />
+    <title>The Crooked Ledger</title>
+    <link rel="icon" href="/art/ware0.webp" />
+  </head>
+  <body>
+    <main id="game" aria-label="The Crooked Ledger">
+      <div id="stage">
+        <picture
+          ><source media="(max-aspect-ratio: 1/1)" srcset="/art/shop.webp" />
+          <img
+            class="backdrop"
+            alt="An open-front timber shop overlooking the canal"
+            src="/art/hall.webp"
+        /></picture>
+        <div id="sky"></div>
+        <div id="air" aria-hidden="true"></div>
+        <div id="tables"></div>
+        <div id="crowd"></div>
+        <div id="light"></div>
+        <div id="labels"></div>
+        <button
+          id="till"
+          data-do="ledger"
+          aria-label="View today's sales"
+        ></button>
+      </div>
+      <div id="hud"></div>
+      <div id="toast" role="status"></div>
+    </main>
+    <dialog aria-labelledby="heading" id="sheet"></dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
