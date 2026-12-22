@@ -20,7 +20,7 @@ function digest(events: JournalEvent[], day: number, history: State['history']) 
   const result = dayEvents.find((event): event is Extract<JournalEvent, { type: 'dayClosed' }> => event.type === 'dayClosed')?.result ?? previousResult;
   const buys = dayEvents.filter((event): event is Extract<JournalEvent, { type: 'stockBought' }> => event.type === 'stockBought');
   const buyers = dayEvents.filter((event): event is Extract<JournalEvent, { type: 'customerServed' }> => event.type === 'customerServed');
-  const products = [...new Set(buyers.filter(event => event.outcome === 'sold').map(event => event.goodId))];
+  const products = [...new Set(buyers.filter(event => event.price !== null).map(event => event.goodId))];
   const hasDetailedArchive = dayEvents.some(event => event.type === 'shopOpened');
   return {
     dispatch: location?.dispatch,
@@ -85,6 +85,7 @@ const pages: LedgerPage[] = [
       return <article className="ledger-paper" key={day}>
         <span className="ledger-paper-kicker">The Merchant’s Register · Day {day}</span>
         {edition.dispatch && <p><strong>{edition.dispatch.headline}</strong> · {edition.dispatch.body}</p>}
+        {edition.result?.nextMarket?.recovery && <p>{edition.result.nextMarket.recovery}</p>}
         <h2>Trade closes in {edition.location}</h2>
         <p>{edition.result ? `The shop earned ${money(edition.result.revenue)} in sales and ${money(edition.result.profit)} in trading profit.` : 'The daily account is unavailable.'}</p>
         <p>{edition.purchaseCount === null ? 'Earlier purchase details were not archived.' : edition.purchaseCount ? `${edition.purchaseCount} items entered stock.` : 'No stock purchases were recorded.'} {edition.products === null ? 'Earlier customer details were not archived.' : edition.products.length ? `Customers bought ${edition.products.map(goodName).join(', ')}.` : 'No items sold.'}</p>
@@ -115,6 +116,9 @@ function MarketHistory({ events }: { events: JournalEvent[] }) {
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const day = selectedDay ?? visits.at(-1)?.day;
   const visit = visits.find(item => item.day === day);
+  const close = events.find(event => event.type === 'dayClosed' && event.day === day);
+  const tomorrow = close?.type === 'dayClosed' ? close.result.nextMarket : undefined;
+  const shifts = visit && tomorrow?.pressure[visit.townId];
   const opened = events.find((event): event is Extract<JournalEvent, { type: 'shopOpened' }> => event.type === 'shopOpened' && event.day === day);
   const shelves = events.filter((event): event is Extract<JournalEvent, { type: 'shelfSet' }> => event.type === 'shelfSet' && event.day === day);
   const latestByShelf = opened?.shelves ?? [...shelves].reverse().filter((event, index, all) => all.findIndex(item => item.slot === event.slot) === index);
@@ -131,6 +135,16 @@ function MarketHistory({ events }: { events: JournalEvent[] }) {
       </div>)}
     </div>}
     {visit && <>
+      {tomorrow && <>
+        <h3>Local trade effects · Day {visit.day + 1}</h3>
+        {tomorrow.recovery && <p>{tomorrow.recovery}</p>}
+        <p>{shifts ? 'Scarcity raises prices and demand while reducing vendor stock. Surpluses do the reverse. Events apply separately.'
+          : 'Local trade has returned to balance.'}</p>
+        {shifts && GOODS.map(({ id, name }) => {
+          const shift = shifts[id];
+          return shift ? <p key={id}>{name} · {Math.abs(shift)}% {shift > 0 ? 'scarcity' : 'surplus'}</p> : null;
+        })}
+      </>}
       <h3>Vendor prices · Day {day}</h3>
       <div className="ledger-table" role="table" aria-label={`Vendor prices in ${townName(visit.townId)}`}>
         <div role="row" className="ledger-table-head"><span role="columnheader">Vendor / good</span><span role="columnheader">Price</span><span role="columnheader">Stock</span></div>

@@ -1,6 +1,5 @@
-import { marketEvent, marketTown } from './market-events.js';
+import { marketForDay, marketTown, nextMarket, type Market } from './market-events.js';
 import type { WorldArticle } from './world-news.js';
-export { marketEvent, marketTown } from './market-events.js';
 import type { Command, NegotiationOutcome } from '@undercut/contracts';
 import { GOODS, TOWNS, priceRange, type GoodId, type Town } from './catalog.js';
 import {
@@ -9,6 +8,7 @@ import {
 } from './market.js';
 import { randomInt, seededRandom } from './random.js';
 
+export { marketEvent, marketForDay, marketTown } from './market-events.js';
 export { GOODS, TOWNS, priceRange, type GoodId, type Town } from './catalog.js';
 export {
   MAX_VENDOR_VISITS, REPUTATION_TIERS, VENDORS, reputationFor, vendorsInTown,
@@ -39,6 +39,7 @@ export type CustomerResult = {
   price: number | null;
 };
 export type DailyResult = {
+  nextMarket?: Market;
   day: number;
   townId: string;
   revenue: number;
@@ -143,12 +144,12 @@ export function newGame(seed: number): State {
 }
 
 export function vendorOffersForTown(
-  state: Pick<State, 'seed' | 'day' | 'vendorReputation'>,
+  state: Pick<State, 'seed' | 'day' | 'vendorReputation'> & { history?: readonly DailyResult[] },
   townId: string | null,
-  dispatch = marketEvent(state.seed, state.day) ?? null,
+  market = marketForDay(state.seed, state.day, state.history),
 ): Record<string, VendorOffer[]> {
   return Object.fromEntries(vendorsInTown(townId).map((vendor) => [
-    vendor.id, offersForVendor(state.seed, state.day, vendor, reputationFor(state, vendor.id).tier, dispatch),
+    vendor.id, offersForVendor(state.seed, state.day, vendor, reputationFor(state, vendor.id).tier, market),
   ]));
 }
 
@@ -164,7 +165,7 @@ export function upgradeState(previous: LegacyState | State): State {
     shelves: Array.from({ length: DISPLAY_COUNT }, (_, slot) => saved.shelves[slot] ?? emptyShelf()),
     marketDay: saved.phase === 'travel' ? null : saved.day,
     vendorOffers: hasCurrentMarket ? saved.vendorOffers ?? {}
-      : needsMarket ? vendorOffersForTown({ ...saved, vendorReputation }, saved.townId, null) : {},
+      : needsMarket ? vendorOffersForTown({ ...saved, vendorReputation }, saved.townId, { pressure: {} }) : {},
     activeVendorId: hasCurrentMarket && saved.phase === 'prepare' ? saved.activeVendorId ?? null : null,
     visitedVendorIds: hasCurrentMarket ? saved.visitedVendorIds ?? [] : [],
     buyingComplete: saved.phase === 'open' || saved.phase === 'report'
@@ -222,6 +223,7 @@ function closeDay(state: State) {
   requireRule(state.served === CUSTOMERS_PER_DAY && state.townId, 'Serve all eight customers before closing.');
   state.phase = 'report';
   state.history.push({
+    nextMarket: nextMarket(state, state.townId, savedDispatch(state)),
     day: state.day,
     townId: state.townId,
     revenue: state.revenue,
@@ -285,8 +287,9 @@ export function applyCommand(previous: LegacyState | State, command: Command): S
   const state = structuredClone(prior);
   state.journal ??= [];
   const destination = TOWNS.find(candidate => candidate.id === state.townId);
-  const dispatch = command.type === 'chooseTown' ? marketEvent(state.seed, state.day) : savedDispatch(state);
-  const town = destination && marketTown(destination, dispatch);
+  const market = marketForDay(state.seed, state.day, state.history);
+  const dispatch = command.type === 'chooseTown' ? market.dispatch : savedDispatch(state);
+  const town = destination && marketTown(destination, dispatch, market.pressure[destination.id]);
 
   switch (command.type) {
     case 'chooseTown': {
@@ -295,7 +298,7 @@ export function applyCommand(previous: LegacyState | State, command: Command): S
       state.townId = command.townId;
       state.phase = 'prepare';
       state.marketDay = state.day;
-      state.vendorOffers = vendorOffersForTown(state, state.townId, dispatch ?? null);
+      state.vendorOffers = vendorOffersForTown(state, state.townId, market);
       break;
     }
 
@@ -350,7 +353,7 @@ export function applyCommand(previous: LegacyState | State, command: Command): S
 
       if (tier !== reputation.tier) {
         const vendor = vendorsInTown(state.townId).find(({ id }) => id === vendorId)!;
-        const prices = new Map(offersForVendor(state.seed, state.day, vendor, tier, dispatch ?? null).map((lot) => [lot.id, lot.unitCost]));
+        const prices = new Map(offersForVendor(state.seed, state.day, vendor, tier, { ...market, dispatch }).map((lot) => [lot.id, lot.unitCost]));
         for (const lot of offers) lot.unitCost = prices.get(lot.id) ?? lot.unitCost;
       }
       break;
@@ -458,7 +461,7 @@ export function applyCommand(previous: LegacyState | State, command: Command): S
 
   const record = (event: JournalEvent) => state.journal!.push(event);
   if (command.type === 'chooseTown') {
-    const chosenTown = marketTown(TOWNS.find(candidate => candidate.id === state.townId)!, dispatch);
+    const chosenTown = marketTown(TOWNS.find(candidate => candidate.id === state.townId)!, dispatch, market.pressure[command.townId]);
     record({
       day: state.day,
       type: 'townChosen',

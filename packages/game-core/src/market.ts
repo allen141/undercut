@@ -1,5 +1,4 @@
-import type { WorldArticle } from './world-news.js';
-import { marketMultiplier } from './market-events.js';
+import { marketMultiplier, type Market } from './market-events.js';
 import { GOODS, TOWNS, type GoodId, type Town } from './catalog.js';
 import { identifierSeed, randomInt, seededRandom } from './random.js';
 
@@ -63,8 +62,10 @@ export function tierForSpend(spent: number) {
   return REPUTATION_TIERS.filter(({ threshold }) => spent >= threshold).length - 1;
 }
 
-export function offersForVendor(seed: number, day: number, vendor: Vendor, tier: number, event: WorldArticle | null): VendorOffer[] {
+export function offersForVendor(seed: number, day: number, vendor: Vendor, tier: number, market: Market): VendorOffer[] {
   const town = TOWNS.find((candidate) => candidate.id === vendor.townId)!;
+  const { dispatch: event } = market;
+  const pressure = (id: GoodId) => (market.pressure[vendor.townId]?.[id] ?? 0) / 100;
   const tuning = ARCHETYPES[vendor.archetype];
   const vendorSeed = seed ^ identifierSeed(vendor.id);
   const random = seededRandom(vendorSeed ^ Math.imul(day, 2654435761));
@@ -78,7 +79,7 @@ export function offersForVendor(seed: number, day: number, vendor: Vendor, tier:
     const base = (town.supply as Partial<Record<GoodId, number>>)[goodId]
       ?? GOODS.find((good) => good.id === goodId)!.base * IMPORT_MULTIPLIER;
     const cost = Math.round(base * tuning.priceMultiplier) + randomInt(random, 0, 1);
-    return Math.max(1, Math.round(cost * marketMultiplier(event, 'globalPrice', goodId)));
+    return Math.max(1, Math.round(cost * marketMultiplier(event, 'globalPrice', goodId) * (1 + pressure(goodId))));
   });
   const reputationDiscount = REPUTATION_TIERS[tier].discount;
   const offer = (
@@ -95,7 +96,7 @@ export function offersForVendor(seed: number, day: number, vendor: Vendor, tier:
       goodId,
       unitCost: discount ? Math.max(1, Math.min(regularPrice - 1, discountedPrice)) : regularPrice,
       quantity: Math.max(1, Math.round(randomInt(random, ...stock)
-        * marketMultiplier(event, 'townSupply', goodId, vendor.townId))),
+        * marketMultiplier(event, 'townSupply', goodId, vendor.townId) * (1 - pressure(goodId)))),
       kind,
     };
   };

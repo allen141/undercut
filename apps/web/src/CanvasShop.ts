@@ -4,7 +4,7 @@ import 'pixi.js/unsafe-eval';
 import {
   CUSTOMERS_PER_DAY, GOODS, MAX_VENDOR_VISITS, REPUTATION_TIERS, TOWNS, WINDOW_SLOT_INDEX,
   inventoryValue, priceRange, quantity, reputationFor, vendorOffersForTown, vendorsInTown, type CustomerResult, type GoodId,
-  newspaperForDay, marketEvent, marketTown, savedDispatch,
+  newspaperForDay, marketForDay, marketTown, savedDispatch,
 } from '@undercut/game-core';
 import type { BusinessPresentation, GameProps } from './Game.js';
 import { customerPortrait, dialTargets, drawDial, drawRoom, phaseBooks, setCoin, setGood, setCustomerAnimation } from './ShopArt.js';
@@ -387,9 +387,10 @@ export async function mountShop(host: HTMLElement, keyboard: HTMLElement, readin
       lastPresentation = nextPresentation;
     }
     const theme = panel === 'journal' ? journalTheme : panel === 'newspaper' ? newspaperTheme : phaseBooks[phase];
+    const market = marketForDay(state.seed, state.day, state.history);
     const destination = TOWNS.find(t => t.id === state.townId);
-    const town = destination && marketTown(destination, savedDispatch(state));
-    const preview = marketTown(TOWNS[selectedTown], marketEvent(state.seed, state.day));
+    const town = destination && marketTown(destination, savedDispatch(state), market.pressure[destination.id]);
+    const preview = marketTown(TOWNS[selectedTown], market.dispatch, market.pressure[TOWNS[selectedTown].id]);
     const blocked = p.busy || p.pending || !p.online || !!playback;
     const narrow = w < 710;
     const margin = narrow ? 8 : 19;
@@ -615,7 +616,7 @@ export async function mountShop(host: HTMLElement, keyboard: HTMLElement, readin
       if (panel === 'journal' && town) {
         const goodId = journalGoods[town.id];
         const listedPrice = (day: number) => Math.min(...Object.values(vendorOffersForTown({
-          seed: state.seed, day, vendorReputation: {},
+          seed: state.seed, day, vendorReputation: {}, history: state.history,
         }, town.id)).flat().filter(offer => offer.kind === 'regular' && offer.goodId === goodId).map(offer => offer.unitCost));
         const days = Math.min(state.day, 5);
         const prices = Array.from({ length: days }, (_, index) => {
@@ -738,7 +739,7 @@ export async function mountShop(host: HTMLElement, keyboard: HTMLElement, readin
         title('Route Atlas');
         const days = Array.from({ length: Math.min(state.day, 5) }, (_, i) => Math.max(1, state.day - 4) + i);
         const markets = TOWNS.map(town => days.map(day => Object.values(vendorOffersForTown({
-          seed: state.seed, day, vendorReputation: {},
+          seed: state.seed, day, vendorReputation: {}, history: state.history,
         }, town.id)).flat().filter(offer => offer.kind === 'regular')));
         const allOffers = markets.flat(2);
         note(`${preview.name} · ${preview.specialty} · ${money(state.gold)} available`, 66);
@@ -781,7 +782,9 @@ export async function mountShop(host: HTMLElement, keyboard: HTMLElement, readin
           overlay.addChild(chart);
           const range = priceRange(preview, good.id);
           const demandValue = preview.demand[good.id];
-          const demand = demandValue >= 1.2 ? 'High' : demandValue <= .9 ? 'Low' : 'Mid';
+          const shift = market.pressure[preview.id]?.[good.id] ?? 0;
+          const demand = (demandValue >= 1.2 ? 'High' : demandValue <= .9 ? 'Low' : 'Mid')
+            + (shift > 0 ? ' ↑' : shift < 0 ? ' ↓' : '');
           const budget = `${range.min}–${range.max}g`;
           const held = quantity(state, good.id);
           [good.name, current === null ? '—' : quotedPrice(current), demand, budget, String(held)].forEach((value, j) =>
@@ -789,13 +792,13 @@ export async function mountShop(host: HTMLElement, keyboard: HTMLElement, readin
               { color: paperInk, size: 12, align: j === 0 ? 'left' : j === 1 || j === 4 ? 'right' : 'center' }));
           const history = localPrices.map((price, index) => `Day ${days[index]}, ${price === null ? 'unavailable' : quotedPrice(price)}`).join('. ');
           readingLines.push(`${good.name}. ${history}. Global average ${benchmark === null ? 'unavailable' : quotedPrice(benchmark)}. ` +
-            `Demand ${demand.toLowerCase()}, budget ${budget}, held ${held}.`);
+            `Demand ${demand.toLowerCase()}, local trade effect ${shift} percent, budget ${budget}, held ${held}.`);
         });
         const legendY = 131 + GOODS.length * rowHeight;
         rule(legendY - 16);
         const period = days.length === 1 ? `Day ${days[0]}` : `Days ${days[0]}–${days.at(-1)}`;
         note(`${period} · Solid town avg · Dashed global avg`, legendY);
-        note('— No local regular price', legendY + 18);
+        note('— No quote · ↑ Scarcer · ↓ More plentiful', legendY + 18);
         note('Pick a town on the dial. Press its center to travel.', legendY + 41);
       }
 
@@ -1007,6 +1010,10 @@ export async function mountShop(host: HTMLElement, keyboard: HTMLElement, readin
           line('Wholesale spending', money(state.purchases), 244);
           line('Ending gold', money(state.gold), 269);
           line('Unsold stock at cost', money(inventoryValue(state)), 294);
+          const tomorrow = state.history.at(-1)?.nextMarket;
+          if (tomorrow?.recovery) note(tomorrow.recovery, 321);
+          else if (tomorrow?.dispatch?.occurredOn === state.day) note('Market conditions continue tomorrow.', 321);
+          else if (town && tomorrow?.pressure[town.id]) note('Tomorrow’s changes are in Ledger › Markets.', 321);
         }
         if (page === 'vendors') {
           const vendors = vendorsInTown(state.townId);

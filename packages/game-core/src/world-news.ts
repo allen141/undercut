@@ -1,4 +1,4 @@
-import { marketEvent } from './market-events.js';
+import { marketForDay, type Market } from './market-events.js';
 import { GOODS, TOWNS, type GoodId } from './catalog.js';
 import type { DailyResult } from './index.js';
 import { offersForVendor, vendorsInTown } from './market.js';
@@ -12,6 +12,7 @@ export type WorldArticle = {
   category: ArticleCategory;
   headline: string;
   body: string;
+  finalDayBody?: string;
   source: string;
   relatedGood?: GoodId;
   townId?: string;
@@ -56,10 +57,9 @@ function rngFor(seed: number, day: number, salt: number) {
   return seededRandom((seed ^ Math.imul(day, 0x9e3779b1) ^ Math.imul(salt + 1, 0x85ebca6b)) >>> 0);
 }
 
-function globalPrice(seed: number, day: number, goodId: GoodId) {
-  const event = marketEvent(seed, day) ?? null;
+function globalPrice(seed: number, day: number, goodId: GoodId, market: Market) {
   const prices = TOWNS.flatMap(town => vendorsInTown(town.id).flatMap(vendor =>
-    offersForVendor(seed, day, vendor, 0, event).filter(offer => offer.kind === 'regular' && offer.goodId === goodId)
+    offersForVendor(seed, day, vendor, 0, market).filter(offer => offer.kind === 'regular' && offer.goodId === goodId)
       .map(offer => offer.unitCost)));
   return prices.reduce((sum, price) => sum + price, 0) / prices.length;
 }
@@ -77,7 +77,7 @@ function eventFromPreviousDay(previous: DailyResult | undefined, day: number): W
     expiresOn: day,
     category: 'local',
     headline: `${name} Market Report`,
-    body: detail,
+    body: previous.nextMarket?.recovery ?? detail,
     source: 'The Traveling Ledger',
     townId: previous.townId,
     effects: [],
@@ -89,9 +89,11 @@ export function newspaperForDay(seed: number, day: number, history: readonly Dai
   const pick = <T,>(pool: readonly T[], salt: number) => pool[Math.floor(rngFor(seed, day, salt)() * pool.length)];
   const [worldHeadline, worldBody] = pick(worldBriefs, 1);
   const [tradeHeadline, tradeBody] = pick(tradeBriefs, 2);
-  const local = eventFromPreviousDay(history.at(-1), day);
+  const local = eventFromPreviousDay(history.find(row => row.day === day - 1), day);
+  const today = marketForDay(seed, day, history);
+  const yesterday = marketForDay(seed, Math.max(1, day - 1), history);
   const articles: WorldArticle[] = [
-    marketEvent(seed, day) ?? { id: `world-${day}`, occurredOn: day, expiresOn: day, category: 'world', headline: worldHeadline, body: worldBody,
+    today.dispatch ?? { id: `world-${day}`, occurredOn: day, expiresOn: day, category: 'world', headline: worldHeadline, body: worldBody,
       source: 'The Wandering Gazette', effects: [] },
     local ?? { id: `trade-${day}`, occurredOn: day, expiresOn: day, category: 'trade',
       headline: tradeHeadline, body: tradeBody, source: 'Market Wire', effects: [] },
@@ -100,8 +102,8 @@ export function newspaperForDay(seed: number, day: number, history: readonly Dai
   ];
 
   const outlook = GOODS.map(good => {
-    const previous = globalPrice(seed, Math.max(1, day - 1), good.id);
-    const current = globalPrice(seed, day, good.id);
+    const previous = globalPrice(seed, Math.max(1, day - 1), good.id, yesterday);
+    const current = globalPrice(seed, day, good.id, today);
     const noise = (rngFor(seed, day, GOODS.indexOf(good) + 13)() - .5) * .8;
     const projected = Math.max(1, Math.round((current + (current - previous) * .5 + noise) * 10) / 10);
     return {
