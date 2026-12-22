@@ -25,7 +25,8 @@ export const TOWNS = [
     demand: { grain: 1.2, herbs: 1.1, cloth: 0.9, tea: 0.9, iron: 1.2, crystal: 1.4 },
   },
 ] as const;
-export type Town = typeof TOWNS[number];
+type BaseTown = typeof TOWNS[number];
+export type Town = Omit<BaseTown, 'demand'> & { demand: Record<GoodId, number> };
 
 export function priceRange(town: Town, goodId: GoodId) {
   const base = GOODS.find((good) => good.id === goodId)!.base * 1.8 * town.demand[goodId];

@@ -23,6 +23,7 @@ function digest(events: JournalEvent[], day: number, history: State['history']) 
   const products = [...new Set(buyers.filter(event => event.outcome === 'sold').map(event => event.goodId))];
   const hasDetailedArchive = dayEvents.some(event => event.type === 'shopOpened');
   return {
+    dispatch: location?.dispatch,
     location: location ? townName(location.townId) : previousResult ? townName(previousResult.townId) : 'Location unavailable',
     result,
     purchaseCount: hasDetailedArchive ? buys.reduce((sum, event) => sum + event.quantity, 0) : null,
@@ -83,6 +84,7 @@ const pages: LedgerPage[] = [
       const edition = digest(events, day, state.history);
       return <article className="ledger-paper" key={day}>
         <span className="ledger-paper-kicker">The Merchant’s Register · Day {day}</span>
+        {edition.dispatch && <p><strong>{edition.dispatch.headline}</strong> · {edition.dispatch.body}</p>}
         <h2>Trade closes in {edition.location}</h2>
         <p>{edition.result ? `The shop earned ${money(edition.result.revenue)} in sales and ${money(edition.result.profit)} in trading profit.` : 'The daily account is unavailable.'}</p>
         <p>{edition.purchaseCount === null ? 'Earlier purchase details were not archived.' : edition.purchaseCount ? `${edition.purchaseCount} items entered stock.` : 'No stock purchases were recorded.'} {edition.products === null ? 'Earlier customer details were not archived.' : edition.products.length ? `Customers bought ${edition.products.map(goodName).join(', ')}.` : 'No items sold.'}</p>
@@ -94,7 +96,7 @@ const pages: LedgerPage[] = [
 
 function describeEvent(event: JournalEvent) {
   switch (event.type) {
-    case 'townChosen': return `Travelled to ${townName(event.townId)}`;
+    case 'townChosen': return `Travelled to ${townName(event.townId)}` + (event.dispatch ? ` · ${event.dispatch.headline}` : '');
     case 'vendorVisited': return `Visited ${vendorName(event.vendorId)}`;
     case 'vendorLeft': return `Left ${vendorName(event.vendorId)}`;
     case 'buyingFinished': return 'Finished buying stock';

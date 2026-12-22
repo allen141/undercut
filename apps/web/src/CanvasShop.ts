@@ -4,7 +4,7 @@ import 'pixi.js/unsafe-eval';
 import {
   CUSTOMERS_PER_DAY, GOODS, MAX_VENDOR_VISITS, REPUTATION_TIERS, TOWNS, WINDOW_SLOT_INDEX,
   inventoryValue, priceRange, quantity, reputationFor, vendorOffersForTown, vendorsInTown, type CustomerResult, type GoodId,
-  newspaperForDay,
+  newspaperForDay, marketEvent, marketTown, savedDispatch,
 } from '@undercut/game-core';
 import type { BusinessPresentation, GameProps } from './Game.js';
 import { customerPortrait, dialTargets, drawDial, drawRoom, phaseBooks, setCoin, setGood, setCustomerAnimation } from './ShopArt.js';
@@ -387,8 +387,9 @@ export async function mountShop(host: HTMLElement, keyboard: HTMLElement, readin
       lastPresentation = nextPresentation;
     }
     const theme = panel === 'journal' ? journalTheme : panel === 'newspaper' ? newspaperTheme : phaseBooks[phase];
-    const town = TOWNS.find(t => t.id === state.townId);
-    const preview = TOWNS[selectedTown];
+    const destination = TOWNS.find(t => t.id === state.townId);
+    const town = destination && marketTown(destination, savedDispatch(state));
+    const preview = marketTown(TOWNS[selectedTown], marketEvent(state.seed, state.day));
     const blocked = p.busy || p.pending || !p.online || !!playback;
     const narrow = w < 710;
     const margin = narrow ? 8 : 19;

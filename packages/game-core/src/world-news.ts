@@ -1,3 +1,4 @@
+import { marketEvent } from './market-events.js';
 import { GOODS, TOWNS, type GoodId } from './catalog.js';
 import type { DailyResult } from './index.js';
 import { offersForVendor, vendorsInTown } from './market.js';
@@ -56,8 +57,9 @@ function rngFor(seed: number, day: number, salt: number) {
 }
 
 function globalPrice(seed: number, day: number, goodId: GoodId) {
+  const event = marketEvent(seed, day) ?? null;
   const prices = TOWNS.flatMap(town => vendorsInTown(town.id).flatMap(vendor =>
-    offersForVendor(seed, day, vendor, 0).filter(offer => offer.kind === 'regular' && offer.goodId === goodId)
+    offersForVendor(seed, day, vendor, 0, event).filter(offer => offer.kind === 'regular' && offer.goodId === goodId)
       .map(offer => offer.unitCost)));
   return prices.reduce((sum, price) => sum + price, 0) / prices.length;
 }
@@ -89,7 +91,7 @@ export function newspaperForDay(seed: number, day: number, history: readonly Dai
   const [tradeHeadline, tradeBody] = pick(tradeBriefs, 2);
   const local = eventFromPreviousDay(history.at(-1), day);
   const articles: WorldArticle[] = [
-    { id: `world-${day}`, occurredOn: day, expiresOn: day, category: 'world', headline: worldHeadline, body: worldBody,
+    marketEvent(seed, day) ?? { id: `world-${day}`, occurredOn: day, expiresOn: day, category: 'world', headline: worldHeadline, body: worldBody,
       source: 'The Wandering Gazette', effects: [] },
     local ?? { id: `trade-${day}`, occurredOn: day, expiresOn: day, category: 'trade',
       headline: tradeHeadline, body: tradeBody, source: 'Market Wire', effects: [] },

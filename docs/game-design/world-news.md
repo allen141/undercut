@@ -10,7 +10,18 @@ The opening issue appears on day one. Later issues include a report derived from
 
 `newspaperForDay(seed, day, history)` returns typed articles and market outlook rows. The issue is derived from the campaign seed, day, deterministic vendor quotes, and recorded daily results. It does not need a separate save record: reopening or refreshing the same day reconstructs the same issue.
 
-Each article has a stable ID, category, source, headline, body, occurrence and expiry days, and an effects list. `WorldEffect` defines extension points for global price, town supply, town demand, and story-flag effects. Current articles are informational and have empty effects; their effects are not yet applied to gameplay. This keeps the future event contract explicit without making early game balance depend on story content.
+## Market events
+
+Day one and other odd days use ordinary markets. On even days the campaign seed and day select one dispatch that expires at closing. The same event can recur. The Gazette announces it before the player picks a destination.
+
+| Dispatch | Market effect for the day |
+| --- | --- |
+| Dry fields in Meadow | Meadow grain stock falls 50% and local grain demand rises 50%. |
+| Tea fleet docks in Harbor | Harbor tea stock rises 50% and wholesale tea prices fall 20% everywhere. |
+| Forge prepares for the fair | Forge cloth demand rises 40%. |
+| Rockfall blocks the pass | Forge iron stock falls 50% and wholesale iron prices rise 25% everywhere. |
+
+Stock and wholesale prices round to whole units with a minimum of one. Vendor discounts apply after the price adjustment. Demand affects the customer selection weights and budget ranges shown in the Route Atlas. The server records the dispatch and market snapshot when the player picks a town. The ledger retains the headline and report even if the player traveled elsewhere. Existing visits without a saved dispatch keep ordinary demand and their saved offers.
 
 ## Prices and projections
 
@@ -20,4 +31,4 @@ Display current value, today's movement, projected value, and projected movement
 
 ## Future event growth
 
-Story and economic events should be authored as data with stable IDs, start and expiry days, optional town or good scopes, article copy, and typed effects. The event resolver can later combine authored events with seeded random selection, apply effects to town supply, demand, or market price, and archive resolved events in campaign history. Daily articles should be generated from those events and observed outcomes; the presentation should not own simulation rules.
+Multi-day effects, events triggered by player trades, and story flags remain future work. Keep resolution in the game core and archive the resolved effects with each visit.

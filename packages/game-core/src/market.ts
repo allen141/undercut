@@ -1,3 +1,5 @@
+import type { WorldArticle } from './world-news.js';
+import { marketMultiplier } from './market-events.js';
 import { GOODS, TOWNS, type GoodId, type Town } from './catalog.js';
 import { identifierSeed, randomInt, seededRandom } from './random.js';
 
@@ -61,7 +63,7 @@ export function tierForSpend(spent: number) {
   return REPUTATION_TIERS.filter(({ threshold }) => spent >= threshold).length - 1;
 }
 
-export function offersForVendor(seed: number, day: number, vendor: Vendor, tier: number): VendorOffer[] {
+export function offersForVendor(seed: number, day: number, vendor: Vendor, tier: number, event: WorldArticle | null): VendorOffer[] {
   const town = TOWNS.find((candidate) => candidate.id === vendor.townId)!;
   const tuning = ARCHETYPES[vendor.archetype];
   const vendorSeed = seed ^ identifierSeed(vendor.id);
@@ -75,7 +77,8 @@ export function offersForVendor(seed: number, day: number, vendor: Vendor, tier:
   const costs = vendor.goods.map((goodId) => {
     const base = (town.supply as Partial<Record<GoodId, number>>)[goodId]
       ?? GOODS.find((good) => good.id === goodId)!.base * IMPORT_MULTIPLIER;
-    return Math.max(1, Math.round(base * tuning.priceMultiplier) + randomInt(random, 0, 1));
+    const cost = Math.round(base * tuning.priceMultiplier) + randomInt(random, 0, 1);
+    return Math.max(1, Math.round(cost * marketMultiplier(event, 'globalPrice', goodId)));
   });
   const reputationDiscount = REPUTATION_TIERS[tier].discount;
   const offer = (
@@ -91,7 +94,8 @@ export function offersForVendor(seed: number, day: number, vendor: Vendor, tier:
       id: `${vendor.id}:${kind}:${goodId}`,
       goodId,
       unitCost: discount ? Math.max(1, Math.min(regularPrice - 1, discountedPrice)) : regularPrice,
-      quantity: randomInt(random, ...stock),
+      quantity: Math.max(1, Math.round(randomInt(random, ...stock)
+        * marketMultiplier(event, 'townSupply', goodId, vendor.townId))),
       kind,
     };
   };
