@@ -12,7 +12,20 @@ import {
   create,
   used,
   limit,
-  capacity,
+  restore,
+  room,
+  rescue,
+  finance,
+  free,
+  setReserve,
+  dispatch,
+  discount,
+  weather,
+  upgrade,
+  improvements,
+  upkeep,
+  passage,
+  total,
   wholesale,
   supply,
   market,
@@ -36,7 +49,7 @@ try {
   const raw = localStorage.getItem(key);
   if (raw) {
     const save = JSON.parse(raw);
-    s = save.s;
+    s = restore(save.s);
     speed = save.speed;
     muted = save.muted;
   }
@@ -120,6 +133,25 @@ const sceneGame = scene(
   (kind) => {
     play(kind);
     if (kind !== "sell") sceneGame.tables();
+    if (kind === "sell") {
+      const good = goods[s.history[0].id];
+      if (
+        good.home !== s.town &&
+        s.stamps[good.home] &&
+        !s.history.slice(1).some((v) => goods[v.id].home === good.home) &&
+        !s.records.some(
+          (r) =>
+            r.town !== good.home &&
+            r.sales?.some((v) => goods[v.id].home === good.home),
+        )
+      )
+        toast(towns[good.home].name + " seal earned · See Estate");
+      else if (s.history.length === 3 || s.history.length === 11) {
+        const hint =
+          towns[(s.day + s.town + (s.history.length === 3 ? 0 : 2)) % 5];
+        toast("A customer from " + hint.name + " · “" + hint.tip + "”");
+      }
+    }
     if (kind === "sell" && !s.tables.some((t) => t.n) && !s.baskets.length)
       toast("Displays empty · Tap Stock to refill");
     refresh();
@@ -141,6 +173,8 @@ function hud() {
  <button class="place frame" data-do="map" aria-label="Visit the town map"><span>${towns[s.town].name}</span></button>
  <div class="timeBar frame">${btn("closing", "<span>Day " + s.day + "</span><b></b>" + sun + '<span id="time"></span>', 0, "", false, "Trading day")}<b></b>${btn("settings", gear, 0, "settings", false, "Settings")}</div>
  </header>
+ ${btn("gazette", '<span class="paperIcon">✦</span> Gazette', 0, "press " + (s.read < s.day ? "unread" : ""), false, "Read the Gazette").replace("<button", '<button id="press"')}
+ ${btn("estate", keyArt + "<span>Estate</span>", 0, "estateBtn", false, "Estate and debt")}
  <div class="controls">
  ${btn("closing", '<i class="dot"></i><span id="status"></span>' + chevron, 0, "status frame")}
  <nav class="frame">${["Stock", "Trade", "Ledger", "Map"].map((name, i) => btn(name.toLowerCase(), nav(i) + name)).join("")}</nav>
@@ -150,7 +184,7 @@ function hud() {
 }
 function refresh() {
   get("cash").innerText = s.cash.toLocaleString("en-US");
-  get("capacity").innerHTML = used(s) + "<small> / " + capacity + "</small>";
+  get("capacity").innerHTML = used(s) + "<small> / " + room(s) + "</small>";
   get("time").innerText = time(s.elapsed);
   const status =
     s.phase === "prep"
@@ -190,6 +224,7 @@ function show(
   const top = keep ? sheet.querySelector(".body")?.scrollTop : 0;
   const active = sheet.querySelector(":focus") as HTMLButtonElement | null;
   page = name;
+  sheet.dataset.page = name;
   sheet.innerHTML = `<div class="sheetTop">${back ? btn(back, chevron, 0, "back", false, "Back") : "<span></span>"}<div><small>${towns[s.town].name} &nbsp; · &nbsp; Day ${s.day}</small><h2 id="heading">${title}</h2></div>${btn("close", closeIcon, 0, "exit", false, "Close")}</div><div class="body">${body}</div>${footer ? "<footer>" + footer + "</footer>" : ""}`;
   if (!sheet.open) sheet.showModal();
   const scroll = sheet.querySelector(".body")!;
@@ -244,13 +279,110 @@ function counter(
     "</div>"
   );
 }
+const names = goods.map((g, i) => i);
+let orderBy = 0,
+  filter = 0,
+  auto = false,
+  locked = 0,
+  product = 0,
+  graphTown = 0;
+const signed = (n: number) => (n > 0 ? "+" : "") + Number(n.toFixed(1));
+const mini = (n: number) =>
+  n.toLocaleString("en-US", { maximumFractionDigits: 1 });
+const keyArt = '<img src="/art/key.webp" alt="" class="keyArt">';
+function goodsList(owned: boolean) {
+  const cost = (i: number) => (owned ? s.cost[i] : wholesale(s, i));
+  const margin = (i: number) => (market(s, i) - cost(i)) / goods[i].size;
+  const ids = names.filter(
+    (i) =>
+      (!owned || total(s, i) > 0) &&
+      (!filter ||
+        filter === goods[i].home + 1 ||
+        (filter === 6 && s.reserve[i])),
+  );
+  ids.sort(
+    (a, b) =>
+      [
+        Number(goods[b].home === s.town) - Number(goods[a].home === s.town),
+        margin(b) - margin(a),
+        cost(a) - cost(b),
+        goods[a].name.localeCompare(goods[b].name),
+        total(s, b) - total(s, a),
+      ][orderBy],
+  );
+  const select = (name: string, options: string[], v: number) =>
+    '<select aria-label="' +
+    name +
+    '" data-filter="' +
+    name +
+    '">' +
+    options
+      .map(
+        (x, i) =>
+          '<option value="' +
+          i +
+          '" ' +
+          (v === i ? "selected" : "") +
+          ">" +
+          x +
+          "</option>",
+      )
+      .join("") +
+    "</select>";
+  return (
+    '<div class="filter">' +
+    select(
+      "Origin",
+      [
+        "All origins",
+        ...towns.map((t) => t.name),
+        ...(owned ? ["Reserved"] : []),
+      ],
+      filter,
+    ) +
+    select(
+      "Sort",
+      ["Local first", "Profit / space", "Unit cost", "Name", "Most held"],
+      orderBy,
+    ) +
+    "</div>" +
+    (ids
+      .map((i) => {
+        const g = goods[i],
+          n = total(s, i);
+        return btn(
+          owned ? "reserve" : "order",
+          item(i) +
+            "<span>" +
+            g.name +
+            (g.home === s.town ? tag("Local") : "") +
+            "<small>" +
+            (owned
+              ? n + " owned · " + s.reserve[i] + " locked"
+              : supply(s, i) +
+                " left · " +
+                g.size +
+                " space · Retail " +
+                market(s, i)) +
+            "</small></span><aside>" +
+            (owned ? n + " ×" : money(cost(i))) +
+            "<small>" +
+            signed(margin(i)) +
+            " / space</small></aside>",
+          i,
+          "list good",
+        );
+      })
+      .join("") || note("No matching goods."))
+  );
+}
 function stock() {
   show(
     "stock",
     "Stockroom",
     stats([
-      ["Space used", used(s) + " / " + capacity],
-      ["In reserve", s.bag.reduce((a, b) => a + b, 0)],
+      ["Space used", used(s) + " / " + room(s)],
+      ["Locked", s.reserve.reduce((a, b) => a + b, 0)],
       ["On display", s.tables.reduce((n, t) => n + t.n, 0)],
     ]) +
       sub("Display tables") +
@@ -263,9 +395,11 @@ function stock() {
               goods[t.id].name +
               "<small>" +
               t.n +
-              " on display · " +
-              s.bag[t.id] +
-              " reserved</small></span>" +
+              " displayed · " +
+              free(s, t.id) +
+              " spare" +
+              (s.auto[i] ? " · Auto" : "") +
+              "</small></span>" +
               money(s.price[t.id]) +
               chevron,
             i,
@@ -273,58 +407,133 @@ function stock() {
           ),
         )
         .join("") +
-      sub("Reserved for later") +
+      '<div class="split">' +
+      sub("All inventory") +
+      btn("expand", "Upgrade storage", 0, "link") +
+      "</div>" +
       note(
-        "Customers can only buy goods on display. Tap a table to change its stock.",
+        "Tap a product to reserve it for another town. Margins use local retail prices.",
       ) +
-      goods
-        .map((g, i) =>
-          s.bag[i] ? row(item(i) + g.name, s.bag[i] + " units") : "",
-        )
-        .join(""),
+      goodsList(true),
     primary("trade", "Buy from wholesalers"),
+  );
+}
+function reserve(keep = false) {
+  const g = goods[selection],
+    n = total(s, selection),
+    margin = market(s, selection) - s.cost[selection];
+  show(
+    "reserve",
+    "Reserve stock",
+    '<div class="illustrated">' +
+      item(selection) +
+      "<strong>" +
+      g.name +
+      "</strong></div>" +
+      stats([
+        ["Average cost", mini(s.cost[selection])],
+        ["Profit / unit", signed(margin)],
+        ["Profit / space", signed(margin / g.size)],
+      ]) +
+      row(
+        "Locked for travel",
+        counter("lock", locked, 0, n, "reserved amount"),
+      ) +
+      row(
+        btn("unlock", "Release all", 0, "link"),
+        btn("lockAll", "Lock all " + n, 0, "link"),
+      ) +
+      note(
+        "Locked goods stay off display, even with automatic restocking. Locking more than your spare stock takes the difference from the tables.",
+      ) +
+      row(
+        "On display after saving",
+        String(Math.min(n - locked, n - s.bag[selection])),
+      ) +
+      btn("inspect", "Compare prices", selection, "secondary"),
+    primary("saveLock", "Reserve " + locked + " of " + n),
+    "stock",
+    keep,
+  );
+}
+function expand() {
+  const next = improvements[s.tier];
+  show(
+    "expand",
+    "Storage upgrades",
+    stats([
+      ["Purse", money(s.cash)],
+      ["Capacity", room(s)],
+    ]) +
+      improvements
+        .map((g, i) =>
+          row(
+            g.name + " · +" + g.extra + " space",
+            i < s.tier ? "Installed" : money(g.price),
+          ),
+        )
+        .join("") +
+      note("Add storage in order. Your upgrades travel with the shop."),
+    next
+      ? primary(
+          "upgrade",
+          "Buy " + next.name.toLowerCase() + " · " + next.price + " cr",
+          s.cash < next.price,
+        )
+      : primary("stock", "Fully expanded"),
+    "stock",
   );
 }
 function draft(i: number) {
   id = i;
   price = s.price[id];
+  auto = s.auto[idx];
   units = Math.min(
     limit,
-    s.tables[idx].id === id ? s.tables[idx].n || s.bag[id] : s.bag[id],
+    s.tables[idx].id === id ? s.tables[idx].n || free(s, id) : free(s, id),
   );
 }
 function shelf(keep = false) {
   const t = s.tables[idx],
-    held = s.bag[id] + (t.id === id ? t.n : 0),
+    held = free(s, id) + (t.id === id ? t.n : 0),
     max = Math.min(limit, held);
   const delta = price - s.cost[id];
-  const list = goods
-    .map((g, i) =>
+  const list = names
+    .filter((i) => free(s, i) || t.id === i)
+    .map((i) =>
       btn(
         "choose",
-        item(i) + "<small>" + g.name + "</small>",
+        item(i) + "<small>" + goods[i].name + "</small>",
         i,
         "choice " + (i === id ? "chosen" : ""),
-        !s.bag[i] && t.id !== i,
       ),
     )
     .join("");
   show(
     "shelf",
     "Display " + (idx + 1),
-    '<div class="options">' +
+    '<div class="options stockOptions">' +
       list +
       "</div>" +
       sub(goods[id].name) +
       stats([
-        ["Unit cost", money(Math.round(s.cost[id] * 10) / 10)],
-        ["Local value", money(market(s, id))],
+        ["Unit cost", money(Number(s.cost[id].toFixed(1)))],
+        ["Profit / space", signed(delta / goods[id].size)],
         ["Interest", Math.round(chance(s, id, price) * 100) + "%"],
       ]) +
       row("On display", counter("units", units, 0, max, "stock")) +
       row(
-        "Reserve · " + (held - units),
+        held - units + " spare · " + s.reserve[id] + " locked",
         btn("fill", "Fill table", 0, "link", units === max),
+      ) +
+      row(
+        "Auto restock",
+        btn(
+          "auto",
+          auto ? "On" : "Off",
+          0,
+          "secondary " + (auto ? "chosen" : ""),
+        ),
       ) +
       row("Price per unit", counter("price", price, 1, 99, "price")) +
       row(
@@ -336,12 +545,19 @@ function shelf(keep = false) {
         '<span class="' +
           (delta < 0 ? "negative" : "") +
           '">' +
-          (delta > 0 ? "+" : "") +
-          Number(delta.toFixed(1)) +
+          signed(delta) +
           " cr</span>",
       ) +
+      (auto
+        ? note(
+            "After a sale, one unlocked spare replaces the item. Fill the table first to start.",
+          )
+        : "") +
       (s.tables.some((a, i) => i !== idx && a.id === id)
         ? note("Price applies to all tables with this item.")
+        : "") +
+      (s.reserve[id]
+        ? btn("reserve", "Manage reserved stock", id, "link")
         : "") +
       (!held ? btn("buyMore", "Buy " + goods[id].name, 0, "secondary") : ""),
     primary("apply", "Apply changes"),
@@ -355,33 +571,11 @@ function trade() {
     "Wholesale market",
     stats([
       ["Purse", money(s.cash)],
-      ["Free space", capacity - used(s)],
+      ["Free space", room(s) - used(s)],
+      ["Discount", discount(s) + "%"],
     ]) +
-      note(
-        "Goods arrive in your stockroom. Local specialties carry the largest discount.",
-      ) +
-      goods
-        .map((g, i) =>
-          btn(
-            "order",
-            item(i) +
-              "<span>" +
-              g.name +
-              (g.home === s.town ? tag("Local") : "") +
-              "<small>" +
-              supply(s, i) +
-              " left · " +
-              g.size +
-              " space · Retail " +
-              market(s, i) +
-              "</small></span>" +
-              money(wholesale(s, i)) +
-              chevron,
-            i,
-            "list",
-          ),
-        )
-        .join(""),
+      note(dispatch(s.day, s.town)?.text || towns[s.town].tip) +
+      goodsList(false),
     primary("stock", "Manage displays"),
   );
 }
@@ -391,31 +585,57 @@ function order(keep = false) {
     max = available(s, i),
     cost = wholesale(s, i);
   qty = Math.min(qty, max);
+  const local = market(s, i),
+    d = local - cost;
+  const news = dispatch(s.day, s.town);
   show(
     "order",
     g.name,
-    '<div class="feature">' +
+    '<div class="illustrated">' +
       item(i) +
-      "</div>" +
+      "<span>" +
+      towns[g.home].name +
+      "<small>" +
+      g.size +
+      " space per unit</small></span></div>" +
       stats([
         ["Wholesale", money(cost)],
-        ["Local value", money(market(s, i))],
+        ["Local value", money(local)],
         ["Supply", supply(s, i)],
       ]) +
-      row("Order quantity", counter("qty", qty, 1, max, "quantity")) +
-      row("Free space after order", String(capacity - used(s) - qty * g.size)) +
-      row("Cash remaining", money(s.cash - qty * cost)) +
-      note(
-        !max
-          ? !supply(s, i)
-            ? "The supplier has sold out today."
-            : s.cash < cost
-              ? "You need more crowns."
-              : "There is no room for another unit."
-          : "Made in " +
-              towns[g.home].name +
-              ". Purchases are reserved until displayed.",
-      ),
+      (news?.items.includes(i)
+        ? note(news.text)
+        : note("From the supplier · “" + towns[s.town].tip + "”")) +
+      row("Quantity", counter("qty", qty, 1, max, "quantity")) +
+      '<div class="tabs">' +
+      [1, 5, 10, max]
+        .map((n, j) =>
+          btn(
+            "bulk",
+            j === 3 ? "Max · " + max : String(n),
+            n,
+            qty === n ? "chosen" : "",
+            n > max || !n,
+          ),
+        )
+        .join("") +
+      "</div>" +
+      row(
+        "Profit at local value",
+        signed(d) + " / unit · " + signed(d / g.size) + " / space",
+      ) +
+      row("Space left", String(room(s) - used(s) - qty * g.size)) +
+      row("Cash left", money(s.cash - qty * cost)) +
+      (!max
+        ? note(
+            !supply(s, i)
+              ? "Sold out today."
+              : s.cash < cost
+                ? "Not enough crowns."
+                : "Not enough room in storage.",
+          )
+        : "") +
+      btn("inspect", "Compare known prices", i, "link"),
     primary("buy", "Buy " + qty + " for " + money(qty * cost), !qty),
     "trade",
     keep,
@@ -426,76 +646,466 @@ function summary() {
     stats([
       ["Units sold", s.history.length],
       ["Revenue", money(s.takings)],
-      ["Profit", money(net(s))],
+      ["Net profit", money(net(s))],
     ]) +
     row("Cost of goods sold", money(Math.round(s.expenses))) +
-    row("Wholesale purchases", money(s.spent)) +
+    row("Operating fees", money(s.fees)) +
+    row("Stock purchases", money(s.spent)) +
     row("Missed sales", String(s.misses))
   );
 }
-function ledger() {
+function priceStrip(i: number, t: number) {
+  const snapshots = s.visits[t],
+    points = snapshots.slice(-12),
+    values = points.map((p) => p.values[i]);
+  if (!points.length)
+    return note("Visit " + towns[t].name + " to record its prices.");
+  const lo = Math.min(...values),
+    hi = Math.max(...values);
+  const coords = values.map((v, j) => [
+    points.length === 1 ? 154 : 16 + (276 * j) / (values.length - 1),
+    hi === lo ? 51 : 74 - (46 * (v - lo)) / (hi - lo),
+  ]);
+  return (
+    '<div class="graph"><div class="split"><strong>' +
+    towns[t].name +
+    "</strong><small>" +
+    (points.length === 1
+      ? "First observation"
+      : "Last " + points.length + " visits") +
+    "</small></div>" +
+    '<svg viewBox="0 0 308 99" role="img" aria-label="Prices in crowns, ' +
+    values.join(", ") +
+    '"><path d="M12 28H296M12 51H296M12 74H296" stroke="#967a46" stroke-dasharray="2 5" opacity=".5"/><polyline points="' +
+    coords.map((c) => c.join(",")).join(" ") +
+    '" fill="none" stroke="#326452" stroke-width="2.5"/>' +
+    coords
+      .map(
+        ([x, y], j) =>
+          '<circle cx="' +
+          x +
+          '" cy="' +
+          y +
+          '" r="4" fill="#ab5a2a"/><text x="' +
+          x +
+          '" y="' +
+          (y - 9) +
+          '">' +
+          values[j] +
+          "</text>",
+      )
+      .join("") +
+    '</svg><div class="split"><small>Day ' +
+    points[0].day +
+    "</small><small>" +
+    (points.length === 1
+      ? "Revisit to see a trend"
+      : "Day " + points.at(-1)!.day) +
+    "</small></div></div>"
+  );
+}
+function lastQuote(i: number, t: number) {
+  const age = s.day - s.seen[t];
+  return !s.seen[t]
+    ? "Unvisited"
+    : age === 0
+      ? "Today"
+      : age + "d ago" + (age >= 3 ? " · stale" : "");
+}
+function prices() {
+  const avg = s.cost[product];
+  return (
+    '<div class="productPicker">' +
+    item(product) +
+    '<select aria-label="Price history product" data-filter="Product">' +
+    goods
+      .map(
+        (g, i) =>
+          '<option value="' +
+          i +
+          '" ' +
+          (i === product ? "selected" : "") +
+          ">" +
+          g.name +
+          "</option>",
+      )
+      .join("") +
+    "</select></div>" +
+    stats([
+      ["Avg. cost", avg ? mini(avg) : "—"],
+      ["Asking", s.price[product]],
+      ["Held", total(s, product)],
+    ]) +
+    priceStrip(product, graphTown) +
+    sub("Choose a market") +
+    towns
+      .map((t, i) =>
+        btn(
+          "plot",
+          "<span>" +
+            t.name +
+            "<small>" +
+            lastQuote(product, i) +
+            "</small></span>" +
+            (s.seen[i]
+              ? "<aside>" +
+                money(market(s, product, i)) +
+                "<small>" +
+                (avg
+                  ? signed(
+                      (market(s, product, i) - avg) / goods[product].size,
+                    ) + " / space"
+                  : "Retail") +
+                "</small></aside>"
+              : "—"),
+          i,
+          "list quote " + (i === graphTown ? "chosen" : ""),
+        ),
+      )
+      .join("") +
+    note(
+      "Prices are recorded on arrival. After three days, old quotes are marked stale. Profit per space uses your average cost.",
+    )
+  );
+}
+function activity(
+  sales: State["history"],
+  missed: number[],
+  orders: State["orders"],
+) {
+  const rows = names.filter(
+    (i) =>
+      missed[i] ||
+      sales.some((v) => v.id === i) ||
+      orders.some((o) => o.id === i),
+  );
+  if (!rows.length) return note("No orders or sales recorded yet.");
+  return rows
+    .map((i) => {
+      const receipts = sales.filter((a) => a.id === i),
+        purchases = orders.filter((a) => a.id === i);
+      const units = purchases.reduce((a, v) => a + v.n, 0);
+      const earned = receipts.reduce((a, v) => a + v.price, 0);
+      const margin = receipts.every((x) => x.cost !== undefined)
+        ? signed(earned - receipts.reduce((a, v) => a + v.cost!, 0)) + " profit"
+        : "";
+      return (
+        '<div class="list good">' +
+        item(i) +
+        "<span>" +
+        goods[i].name +
+        "<small>" +
+        units +
+        " bought · " +
+        receipts.length +
+        " sold · " +
+        missed[i] +
+        " missed</small></span><aside>" +
+        money(earned) +
+        "<small>" +
+        margin +
+        "</small></aside></div>"
+      );
+    })
+    .join("");
+}
+function ledger(keep = false) {
   const tabs =
     '<div class="tabs">' +
-    ["Today", "Prices", "History"]
+    ["Today", "Prices", "History", "Estate"]
       .map((a, i) => btn("tab", a, i, ledgerTab === i ? "chosen" : ""))
       .join("") +
     "</div>";
-  let body =
-    summary() +
-    sub("Sales receipt") +
-    (s.history
-      .map((h) =>
-        row(
-          item(h.id) +
-            goods[h.id].name +
-            " <small>" +
-            time(h.time) +
-            "</small>",
-          money(h.price),
-        ),
-      )
-      .join("") || note("Sales will appear here when customers buy."));
-  if (ledgerTab === 1)
+  let body = "";
+  if (!ledgerTab)
     body =
-      note(
-        "Last observed retail prices in crowns. Visit a town to record its prices.",
-      ) +
-      '<div class="matrix"><span></span>' +
-      goods
-        .map((g, i) => '<span title="' + g.name + '">' + item(i) + "</span>")
-        .join("") +
-      towns
-        .map(
-          (t, i) =>
-            "<div>" +
-            t.name +
-            "<small>" +
-            (s.seen[i] ? "Day " + s.seen[i] : "Unknown") +
-            "</small></div>" +
-            goods
-              .map(
-                (_, j) =>
-                  "<strong>" +
-                  (s.seen[i] ? market(s, j, i) : "–") +
-                  "</strong>",
-              )
-              .join(""),
-        )
-        .join("") +
-      "</div>";
+      summary() +
+      sub("By product") +
+      activity(s.history, s.missed, s.orders) +
+      (s.history.length
+        ? sub("Receipts") +
+          s.history
+            .map((h) =>
+              row(
+                item(h.id) +
+                  goods[h.id].name +
+                  " <small>" +
+                  time(h.time) +
+                  "</small>",
+                money(h.price),
+              ),
+            )
+            .join("")
+        : "");
+  if (ledgerTab === 1) body = prices();
   if (ledgerTab === 2)
     body =
       s.records
-        .map((r) =>
-          row("Day " + r.day + " · " + towns[r.town].name, money(r.net)),
+        .map(
+          (r) =>
+            "<details><summary>Day " +
+            r.day +
+            " · " +
+            towns[r.town].name +
+            " · " +
+            signed(r.net) +
+            " cr</summary>" +
+            row("Revenue", money(r.gross)) +
+            (r.sales
+              ? row("Operating fees", money(r.fees!)) +
+                activity(r.sales, r.missed!, r.orders!)
+              : note("Product details unavailable for demo days.")) +
+            "</details>",
         )
-        .join("") ||
-      note("Daily profits will appear here after your first closing.");
+        .join("") || note("Review each day’s trades after closing.");
+  if (ledgerTab === 3) body = estate();
   show(
     "ledger",
     "Merchant’s ledger",
     tabs + body,
-    s.phase === "open" ? primary("closing", "Close up for the day") : "",
+    !ledgerTab && s.phase === "open"
+      ? primary("closing", "Close up for the day")
+      : "",
+    "",
+    keep,
+  );
+}
+function estate() {
+  const seals = s.stamps.filter(Boolean).length;
+  const letters = [
+    "The day you inherit the shop, you find a brass key sewn into the ledger. A note in your aunt’s hand reads, “Every town left a mark. Take its craft across the water.”",
+    "Under the first seal is a sketch of a furnace. Your aunt signed the purchase of a new spirit binding with her own name.",
+    "Three seals make a chart of the canals. The lines join at the shop door. Those payments kept the ferries running when the river froze.",
+    "The five seals form a keyhole. Behind the final page lies the deed to a ferry, held by the guild until the account is clear.",
+    "Your key turns. The ferry bell sounds on every quay at once. Your aunt steps ashore, smiling. “I was hoping you’d keep the route open.” The shop is yours. Trade as long as you like.",
+  ];
+  const stage = seals === 5 ? (s.debt ? 3 : 4) : seals >= 3 ? 2 : seals ? 1 : 0;
+  const owing = Math.min(s.debt, s.cash);
+  return (
+    '<div class="letter">' +
+    keyArt +
+    "<h3>The ferryman’s key</h3>" +
+    note(letters[stage]) +
+    "</div>" +
+    sub("Trade seals · " + seals + " / 5") +
+    '<div class="seals">' +
+    towns
+      .map(
+        (t, i) =>
+          '<span class="' +
+          (s.stamps[i] ? "won" : "") +
+          '">' +
+          (s.stamps[i] ? "✓ " : "") +
+          t.name +
+          "</span>",
+      )
+      .join("") +
+    "</div>" +
+    note(
+      stage === 4
+        ? "Story complete. The trading routes remain open."
+        : "Sell a specialty from each town in another town. Collect all five seals and pay the inheritance debt to open the ledger.",
+    ) +
+    stats([
+      ["Cash", money(s.cash)],
+      ["Estate debt", money(s.debt)],
+      ["Credit owed", money(s.loan)],
+    ]) +
+    (s.debt
+      ? note(
+          "The guild charges no interest on the inherited debt. Pay it down whenever you can.",
+        ) +
+        '<div class="tabs">' +
+        [25, 100, owing]
+          .map((n, i) =>
+            btn(
+              "debt",
+              i === 2 ? "Pay max" : "Pay " + n,
+              n,
+              "",
+              !n || n > owing,
+            ),
+          )
+          .join("") +
+        "</div>"
+      : note("The estate is paid in full.")) +
+    sub("Emergency credit") +
+    note(
+      "Below 75 crowns, borrow 100 for a single 5 crown fee. Unpaid upkeep also goes on this account.",
+    ) +
+    (s.loan && !rescue(s)
+      ? btn(
+          "repay",
+          "Repay " + Math.min(s.cash, s.loan) + " cr",
+          0,
+          "secondary",
+          !s.cash,
+        )
+      : btn("borrow", "Borrow 100 cr", 0, "secondary", s.cash >= 75))
+  );
+}
+function gazette() {
+  s.read = s.day;
+  save();
+  get("press").classList.remove("unread");
+  const day = s.day + (s.phase === "closed" ? 1 : 0);
+  const news = towns
+    .map((t, i) => {
+      const ev = dispatch(day, i);
+      if (!ev) return "";
+      return (
+        '<article><img src="/art/town' +
+        i +
+        '.webp" alt=""><h3>' +
+        t.name +
+        " · Through day " +
+        ev.ends +
+        "</h3><h4>" +
+        ev.headline +
+        "</h4>" +
+        note(ev.text) +
+        '<div class="byline">' +
+        (ev.factor > 1 ? "Prices up " : "Prices down ") +
+        Math.round(Math.abs(ev.factor - 1) * 100) +
+        "% · " +
+        (ev.factor > 1 ? "Half supply" : "Double supply") +
+        "</div></article>"
+      );
+    })
+    .join("");
+  show(
+    "gazette",
+    "The Five Towns Gazette",
+    '<div class="mast">Market dispatches &nbsp; ✦ &nbsp; Day ' +
+      day +
+      "</div>" +
+      news +
+      sub("Heard on the quay") +
+      note("“" + towns[(s.town + s.day) % 5].tip + "”") +
+      btn(
+        "estate",
+        keyArt + "The inherited shop · " + s.debt + " cr owed",
+        0,
+        "list heir",
+      ),
+    primary("map", "See trade routes"),
+  );
+}
+function map() {
+  const next = s.phase === "closed",
+    day = s.day + (next ? 1 : 0),
+    t = towns[route];
+  const targets = [
+    [50, 55],
+    [19, 83],
+    [80, 83],
+    [20, 28],
+    [80, 28],
+  ];
+  const ev = dispatch(day, route),
+    fare = s.town === route ? 0 : passage;
+  const known = names
+    .filter((i) => total(s, i) > 0)
+    .sort(
+      (a, b) =>
+        (market(s, b, route) - s.cost[b]) / goods[b].size -
+        (market(s, a, route) - s.cost[a]) / goods[a].size,
+    );
+  const margin =
+    known.length && s.seen[route]
+      ? known
+          .slice(0, 3)
+          .map((i) =>
+            row(
+              item(i) + goods[i].name,
+              money(market(s, i, route)) +
+                " · " +
+                signed((market(s, i, route) - s.cost[i]) / goods[i].size) +
+                " / space",
+            ),
+          )
+          .join("")
+      : "";
+  show(
+    "map",
+    next ? "Choose a destination" : "Trade routes",
+    '<div class="atlas"><img src="/art/region.webp" alt="Map of the Five Towns">' +
+      towns
+        .map(
+          (a, i) =>
+            '<button data-do="route" data-i="' +
+            i +
+            '" style="left:' +
+            targets[i][0] +
+            "%;top:" +
+            targets[i][1] +
+            '%" class="pin ' +
+            (i === route ? "selected" : "") +
+            '">' +
+            (i === s.town ? "◆ " : "") +
+            a.name +
+            "</button>",
+        )
+        .join("") +
+      "</div>" +
+      '<div class="split townLabel"><strong>' +
+      t.name +
+      "</strong><small>" +
+      weather(day, route) +
+      " · Day " +
+      day +
+      "</small></div>" +
+      "<small>" +
+      t.industry +
+      " · " +
+      s.reputation[route] +
+      " sales · " +
+      discount(s, route) +
+      "% discount</small>" +
+      (ev
+        ? '<div class="dispatch">' + ev.headline + " · " + ev.text + "</div>"
+        : "") +
+      sub("Imports") +
+      note(t.tip) +
+      sub("Local products") +
+      '<div class="exports">' +
+      names
+        .filter((i) => goods[i].home === route)
+        .map((i) =>
+          btn(
+            "inspect",
+            item(i) + "<small>" + goods[i].name + "</small>",
+            i,
+            "",
+          ),
+        )
+        .join("") +
+      "</div>" +
+      sub("Your cargo · " + lastQuote(0, route)) +
+      (margin ||
+        note(
+          !s.seen[route]
+            ? "Visit to record prices in your ledger."
+            : "No cargo aboard.",
+        )) +
+      (next && fare > s.cash
+        ? note("Stay here for free or use emergency credit in Ledger · Estate.")
+        : ""),
+    next
+      ? primary(
+          "travel",
+          (fare ? "Travel to " : "Stay in ") +
+            t.name +
+            " · " +
+            (fare ? fare + " cr" : "Free"),
+          s.cash < fare,
+        )
+      : primary(
+          s.phase === "prep" ? "open" : "closing",
+          s.phase === "prep"
+            ? "Open shop in " + towns[s.town].name
+            : "Review trading day",
+        ),
   );
 }
 function closing() {
@@ -516,55 +1126,19 @@ function closing() {
           )
         : "") +
       row("Cash in hand", money(s.cash)) +
+      (end
+        ? row("Estate debt", money(s.debt))
+        : row("Upkeep at closing", money(upkeep))) +
+      (s.loan ? row("Credit owed", money(s.loan)) : "") +
+      btn("gazette", "Read the Gazette", 0, "link") +
       sub("Tomorrow’s trade") +
       note(
-        "All stock travels with the shop. Choose one town for the next trading day.",
+        "All unsold goods travel with you. Moving costs 5 crowns. Staying is free.",
       ),
     primary(
       end ? "map" : "finish",
       end ? "Choose next destination" : "End day " + s.day,
     ) + (end ? "" : btn("close", "Keep trading", 0, "secondary")),
-  );
-}
-function map() {
-  const next = s.phase === "closed";
-  show(
-    "map",
-    next ? "Choose a destination" : "Trade routes",
-    (next
-      ? ""
-      : note("Scout the five towns. The shop moves once, after closing.")) +
-      towns
-        .map((t, i) =>
-          btn(
-            "route",
-            '<img src="/art/town' +
-              i +
-              '.webp" alt=""><span>' +
-              t.name +
-              (s.town === i ? tag("Here") : "") +
-              "<small>" +
-              t.industry +
-              "</small></span>",
-            i,
-            "list town " + (route === i ? "chosen" : ""),
-          ),
-        )
-        .join("") +
-      '<div class="tip">' +
-      towns[route].tip +
-      "</div>",
-    next
-      ? primary(
-          "travel",
-          (route === s.town ? "Stay in " : "Travel to ") + towns[route].name,
-        )
-      : primary(
-          s.phase === "prep" ? "open" : "closing",
-          s.phase === "prep"
-            ? "Open shop in " + towns[s.town].name
-            : "Review trading day",
-        ),
   );
 }
 function settings() {
@@ -577,13 +1151,13 @@ function settings() {
         "Tap a display to choose its goods and selling price. Lower prices attract more buyers. Repeated sales gradually satisfy local demand.",
       ) +
       note(
-        "Trade buys wholesale goods. Stock lets you fill tables or hold back goods for a more profitable destination. The ledger records local prices.",
+        "Read the Gazette before ordering. Use Stock to lock goods for later. Automatic restocking uses only unlocked spares. Every five local sales earn a 3% supplier discount up to 12%.",
       ) +
       note(
-        "Trade from 08:00 to 20:00 or tap Shop open to close early. Pick one town each morning. Your goods and prices travel with you.",
+        "Trade from 08:00 to 20:00 or tap Shop open to close early. Pick one town each morning. Upkeep costs 8 crowns daily. Moving costs 5. Your goods and prices travel with you.",
       ) +
       note(
-        "Progress saves automatically in this browser. Menus pause the clock.",
+        "Pay down your inherited debt and collect five trade seals in Estate. Progress saves automatically in this browser. Menus pause the clock.",
       ) +
       btn("reset", "Start a new game", 0, "link negative"),
     primary("close", "Back to shop"),
@@ -636,7 +1210,7 @@ document.addEventListener("click", (e) => {
     case "fill":
       units = Math.min(
         limit,
-        s.bag[id] + (s.tables[idx].id === id ? s.tables[idx].n : 0),
+        free(s, id) + (s.tables[idx].id === id ? s.tables[idx].n : 0),
       );
       shelf(true);
       break;
@@ -652,8 +1226,13 @@ document.addEventListener("click", (e) => {
       units += i;
       shelf(true);
       break;
+    case "auto":
+      auto = !auto;
+      shelf(true);
+      break;
     case "apply":
       if (arrange(s, idx, id, units, price)) {
+        s.auto[idx] = auto;
         sceneGame.tables();
         sceneGame.refresh();
         dismiss();
@@ -661,9 +1240,11 @@ document.addEventListener("click", (e) => {
       }
       break;
     case "stock":
+      filter = 0;
       stock();
       break;
     case "trade":
+      filter = 0;
       trade();
       break;
     case "buyMore":
@@ -675,6 +1256,82 @@ document.addEventListener("click", (e) => {
       selection = i;
       qty = 1;
       order();
+      break;
+    case "bulk":
+      qty = i;
+      order(true);
+      break;
+    case "reserve":
+      selection = i;
+      locked = s.reserve[i];
+      reserve();
+      break;
+    case "lock":
+      locked += i;
+      reserve(true);
+      break;
+    case "lockAll":
+      locked = total(s, selection);
+      reserve(true);
+      break;
+    case "unlock":
+      locked = 0;
+      reserve(true);
+      break;
+    case "saveLock":
+      if (setReserve(s, selection, locked)) {
+        save();
+        sceneGame.tables();
+        stock();
+      }
+      break;
+    case "expand":
+      expand();
+      break;
+    case "upgrade":
+      if (upgrade(s)) {
+        play("buy");
+        save();
+        refresh();
+        expand();
+      }
+      break;
+    case "inspect":
+      product = i;
+      graphTown = page === "map" ? route : s.town;
+      ledgerTab = 1;
+      ledger();
+      break;
+    case "plot":
+      graphTown = i;
+      ledger(true);
+      break;
+    case "estate":
+      ledgerTab = 3;
+      ledger();
+      break;
+    case "debt":
+    case "repay":
+    case "borrow":
+      if (
+        finance(
+          s,
+          el.dataset.do === "debt"
+            ? "pay"
+            : el.dataset.do === "repay"
+              ? "clear"
+              : "borrow",
+          el.dataset.do === "repay" ? Math.min(s.loan, s.cash) : i,
+        )
+      ) {
+        play("buy");
+        refresh();
+        save();
+        ledger(true);
+      }
+      break;
+    case "gazette":
+      gazette();
       break;
     case "qty":
       qty += i;
@@ -695,7 +1352,7 @@ document.addEventListener("click", (e) => {
               qty +
                 " × " +
                 goods[selection].name +
-                " added to your reserve. Choose a table to display them.",
+                " delivered. Choose a table or lock goods for travel.",
             ) +
             s.tables
               .map((t, k) =>
@@ -715,7 +1372,8 @@ document.addEventListener("click", (e) => {
                 ),
               )
               .join(""),
-          primary("close", "Keep in reserve"),
+          primary("close", "Keep in storage") +
+            btn("reserve", "Lock for travel", selection, "secondary"),
           "trade",
         );
       }
@@ -726,7 +1384,7 @@ document.addEventListener("click", (e) => {
       draft(selection);
       units = Math.min(
         limit,
-        s.bag[id] + (s.tables[i].id === id ? s.tables[i].n : 0),
+        free(s, id) + (s.tables[i].id === id ? s.tables[i].n : 0),
       );
       shelf();
       break;
@@ -734,6 +1392,7 @@ document.addEventListener("click", (e) => {
       closing();
       break;
     case "ledger":
+      graphTown = s.town;
       ledgerTab = 0;
       ledger();
       break;
@@ -754,12 +1413,25 @@ document.addEventListener("click", (e) => {
       break;
     case "travel":
       if (travel(s, route)) {
+        const portal = document.createElement("div");
+        portal.className = "portal";
+        portal.innerHTML =
+          "<div>" +
+          keyArt +
+          "<small>Day " +
+          s.day +
+          "</small><strong>" +
+          towns[s.town].name +
+          "</strong></div>";
+        get("game").append(portal);
+        setTimeout(() => portal.remove(), 1350);
+        graphTown = s.town;
+
         speed = 1;
         dismiss();
         hud();
         sceneGame.init();
         play("open");
-        toast("Prepare your displays, then open the shop.");
       }
       break;
     case "open":
@@ -795,6 +1467,19 @@ document.addEventListener("click", (e) => {
       save();
       break;
   }
+});
+sheet.addEventListener("change", (event) => {
+  const select = event.target as HTMLSelectElement;
+  if (select.dataset.filter === "Product") {
+    product = Number(select.value);
+    ledger(true);
+    return;
+  }
+  if (select.dataset.filter === "Sort") orderBy = Number(select.value);
+  else if (select.dataset.filter === "Origin") filter = Number(select.value);
+  else return;
+  if (page === "stock") stock();
+  else trade();
 });
 sheet.addEventListener("cancel", (e) => {
   e.preventDefault();

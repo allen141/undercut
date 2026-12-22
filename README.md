@@ -1,24 +1,22 @@
-# The Crooked Ledger
+# The Crooked Ledger · Phase 2
 
-A mobile-first trading prototype. The first day opens in Cinderwick with three stocked tables and 300 crowns. A full day lasts four minutes at normal speed. The clock pauses in menus and when the page is hidden.
+Run a travelling shop across five towns. The first day opens in Cinderwick with 300 crowns and three stocked tables. A full trading day lasts four minutes at normal speed. Menus and hidden tabs pause the clock. The settings cog controls sound and lets you reset your shop.
 
-## Playing
+## First route
 
-- Tap a price or display to set the quantity for sale. The rest stays reserved. Match price uses the local retail value. Raising prices increases the potential profit on each sale and lowers the chance of a purchase.
-- Use Trade to order goods. Both reserves and displayed items count toward the 60 spaces. Stock shows your reserves.
-- Customers select stocked displays, decide whether to buy and carry their purchase to the till. Unsold goods travel with you. A sale locks in the price and cost at pickup, then pays at checkout. Closing and reloading settle outstanding baskets.
-- Tap Shop open to finish early. Select a town after closing. Restock and reprice before pressing Open shop. Visit Ledger to compare past prices and review the last 20 daily profits.
-- Try carrying spare heatstones to Highvault. Demand weakens after repeated sales of a product and recovers over time.
-- The settings cog controls sound and starts a fresh game after confirmation. Progress is automatic in local browser storage. The game has no server-side account or sync.
+Read the Gazette, then order Cinderwick heatstones in Trade. Open Stock, tap Heatstone under All inventory and lock some for the next town. Tap Shop open to finish early, pick Highvault on the map and travel. Release the heatstones in Stock, select a display and tap Fill table and Match price. Apply your changes, then open the shop.
+
+## Trade and discovery
+
+- Each town has five specialties. Read the Gazette for news affecting prices and supply. Ledger → Prices shows your last observed retail values. Select an item and town to plot up to 12 visits. Quotes are marked stale after three days.
+- Stock and Trade can filter by origin and sort by profit per space. In Stock, projected profit uses your weighted average acquisition cost. Trade uses the current wholesale price. Auto restock replaces each item taken while unlocked stock lasts.
+- Customers pay at checkout. Prices lock at pickup. Early closing and reload settle outstanding baskets. History keeps up to 90 days. Profit deducts the cost of sold items and operating fees. Purchases affect cash immediately. Upgrades, borrowing and loan payments are outside operating profit.
+- Local sales earn up to 12% off wholesale. Upkeep is 8 crowns a day. Changing towns costs 5 crowns. Stock upgrades expand capacity from 60 to 160.
+- Estate holds the previous owner's story. Sell a specialty of each of the five towns in a different town and pay the inherited debt of 600 crowns. There is no deadline. After the final letter you can keep trading. Emergency credit provides 100 crowns for 105 owed. Any unpaid upkeep joins your credit balance.
+- Automatic local browser saves keep the existing demo save key. The upgrade preserves demo cash, stock, selling prices, location and day. Earlier totals remain in History, though detailed receipts for past demo days are unavailable. Hosted and offline copies use separate saves.
 
 ## Development
 
-Use Node.js 24 and npm. Run `npm ci` followed by `npm run dev`. Run `npm run build` to check TypeScript and build the static site under `dist`. Serve the resulting directory from the root of a web server.
+Use Node.js 24. Run `npm ci`, then `npm run dev`. Run `npm test` for market rules and `npm run build` for TypeScript and production assets. Run `npm run integration` after building to exercise the bundled game in an emulated DOM. Serve dist at the web root. The optional Playwright scripts use a local Chromium and local test server.
 
-Run `npm test` for market rules. With Chromium available at /usr/bin/chromium or CHROME_PATH and the app running at localhost port 3000, run `npm run check` for headless browser tests. The automated tests use fresh browser contexts.
-
-The simulation is in src/market.ts. The painted shop, illustrated sprite paths and two responsive layouts are in src/scene.ts. The controls, clock and persisted state are in src/main.ts. The runtime uses layered WebP artwork, HTML, CSS, Web Audio and TypeScript. The game works with the included assets and locally bundled fonts. No image-generation service is used at runtime.
-
-## Prototype scope
-
-Six trade goods and four customer illustrations are available. The shop is fixed, with illustrated figures moving along preset routes. The world map is a destination list with painted panoramas. The prototype has no construction system, staff, quests or long-term progression beyond money, stock and market history. Prices and demand are initial tuning values.
+The economy and save migration live in src/market.ts. The shop, responsive sprite positions and customer paths live in src/scene.ts. The interface and clock are in src/main.ts. All art, fonts and sound effects run locally. The illustrated shop uses preset movement paths. Free furniture placement and staff are outside this phase.

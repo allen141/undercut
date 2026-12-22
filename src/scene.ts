@@ -80,8 +80,10 @@ export function scene(
     get("tables").innerHTML = s.tables
       .map(({ id, n }, i) => {
         const [x, y, w, dy] = p.tables[i];
-        const count = Math.min(n, [3, 5, 2, 3, 3, 3][id]);
-        const mult = [0.28, 0.137, 0.48, 0.265, 0.285, 0.275][id];
+        const count = Math.min(n, [3, 5, 2, 3, 3, 3][id] ?? 3);
+        const mult =
+          [0.28, 0.137, 0.48, 0.265, 0.285, 0.275][id] ??
+          (id === 11 ? 0.21 : 0.29);
         return (
           '<button class="table" data-do="shelf" data-i="' +
           i +
@@ -98,7 +100,8 @@ export function scene(
           '%"></button>' +
           Array.from({ length: count }, (_, j) => {
             const k =
-              (j - (count - 1) / 2) * [0.33, 0.19, 0.49, 0.33, 0.33, 0.33][id];
+              (j - (count - 1) / 2) *
+              ([0.33, 0.19, 0.49, 0.33, 0.33, 0.33][id] ?? 0.33);
             return (
               '<img class="product" alt="" src="/art/ware' +
               id +
@@ -197,7 +200,7 @@ export function scene(
       if (!w.visited && age >= 8) {
         w.visited = true;
         const table = s.tables[w.idx];
-        w.basket = table.id === w.id && pickUp(s, w.idx, w.id);
+        w.basket = pickUp(s, w.idx, w.id);
         const thought = w.el.lastElementChild!;
         thought.innerHTML = w.basket
           ? item(w.id)

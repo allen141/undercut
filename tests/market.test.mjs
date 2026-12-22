@@ -61,18 +61,21 @@ test("pickup and payment are distinct, and price locks at pickup", () => {
 test("closing settles shoppers and permits one move with unsold stock", () => {
   const s = create();
   assert.equal(travel(s, 2), false);
-  assert.ok(market(s, 0, 4) > market(s, 0, 0));
+  assert.equal(market(s, 0, 4), 0);
   const price = market(s, 0, 0);
   pickUp(s, 0, 0, 0);
   closeDay(s);
   closeDay(s);
-  assert.equal(s.cash, 307);
+
+  assert.equal(s.cash, 299);
   assert.equal(s.records.length, 1);
-  assert.equal(s.records[0].net, 2);
+  assert.equal(s.records[0].net, -6);
   assert.equal(travel(s, 4), true);
   assert.equal(travel(s, 3), false);
   assert.equal(s.tables[0].n, 4);
   assert.equal(s.seen[4], 2);
+  assert.ok(market(s, 0, 4) > price);
+  assert.equal(s.cash, 294);
   assert.equal(s.day, 2);
   assert.equal(market(s, 0, 0), price);
   assert.equal(s.takings, 0);
