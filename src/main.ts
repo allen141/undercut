@@ -568,7 +568,7 @@ function trade() {
       ["Free space", room(s) - used(s)],
       ["Discount", discount(s) + "%"],
     ]) +
-      note(dispatch(s.day, s.town)?.text || towns[s.town].tip) +
+      note(dispatch(s.day, s.town, s.local)?.text || towns[s.town].tip) +
       goodsList(false),
     primary("stock", "Manage displays"),
   );
@@ -581,7 +581,7 @@ function order(keep = false) {
   qty = Math.min(qty, max);
   const local = market(s, i),
     d = local - cost;
-  const news = dispatch(s.day, s.town);
+  const news = dispatch(s.day, s.town, s.local);
   show(
     "order",
     g.name,
@@ -597,6 +597,9 @@ function order(keep = false) {
         ["Local value", money(local)],
         ["Supply", supply(s, i)],
       ]) +
+      (s.local.shifts[s.town][i]
+        ? row("Local trade effect", signed(s.local.shifts[s.town][i]) + "%")
+        : "") +
       (news?.items.includes(i)
         ? note(news.text)
         : note("From the supplier · “" + towns[s.town].tip + "”")) +
@@ -845,6 +848,8 @@ function ledger(keep = false) {
             signed(r.net) +
             " cr</summary>" +
             row("Revenue", money(r.gross)) +
+            recovery(r) +
+            localReport(r.shifts, "Local trade · Day " + (r.day + 1)) +
             (r.sales
               ? row("Operating fees", money(r.fees!)) +
                 activity(r.sales, r.missed!, r.orders!)
@@ -938,6 +943,38 @@ function estate() {
       : btn("borrow", "Borrow 100 cr", 0, "secondary", s.cash >= 75))
   );
 }
+function localReport(shifts: number[] | undefined, heading: string) {
+  if (!shifts?.some(Boolean)) return "";
+  const lines = names
+    .filter((i) => shifts[i])
+    .sort((a, b) => Math.abs(shifts[b]) - Math.abs(shifts[a]))
+    .map((i) =>
+      row(
+        goods[i].name,
+        shifts[i] > 0
+          ? "Scarce · +" + shifts[i] + "%"
+          : "Surplus · " + shifts[i] + "%",
+      ),
+    );
+  return (
+    sub(heading) +
+    lines.join("") +
+    note(
+      "Trade shifts local prices and demand. Scarce goods cost more and suppliers carry less. These effects fade over time.",
+    )
+  );
+}
+function recovery(r?: State["records"][number]) {
+  return r?.resolvedEvent
+    ? note(
+        "Your trade in " +
+          towns[r.town].name +
+          " brought “" +
+          r.resolvedEvent +
+          "” to an early close.",
+      )
+    : "";
+}
 function gazette() {
   s.read = s.day;
   save();
@@ -945,7 +982,7 @@ function gazette() {
   const day = s.day + (s.phase === "closed" ? 1 : 0);
   const news = towns
     .map((t, i) => {
-      const ev = dispatch(day, i);
+      const ev = dispatch(day, i, s.local);
       if (!ev) return "";
       return (
         '<article><img src="/art/town' +
@@ -958,6 +995,18 @@ function gazette() {
         ev.headline +
         "</h4>" +
         note(ev.text) +
+        (ev.ends === day
+          ? note("Final day")
+          : note(
+              (ev.factor > 1
+                ? "Sell at least one more unit than you buy"
+                : "Buy at least two more units than you sell") +
+                " in " +
+                t.name +
+                " to end this early. Count these goods together — " +
+                ev.items.map((i) => goods[i].name).join(", ") +
+                ".",
+            )) +
         '<div class="byline">' +
         (ev.factor > 1 ? "Prices up " : "Prices down ") +
         Math.round(Math.abs(ev.factor - 1) * 100) +
@@ -973,7 +1022,8 @@ function gazette() {
     '<div class="mast">Market dispatches &nbsp; ✦ &nbsp; Day ' +
       day +
       "</div>" +
-      news +
+      (s.records[0]?.day === day - 1 ? recovery(s.records[0]) : "") +
+      (news || note("No active disruptions in the five towns.")) +
       sub("Heard on the quay") +
       note("“" + towns[(s.town + s.day) % 5].tip + "”") +
       btn(
@@ -996,7 +1046,7 @@ function map() {
     [20, 28],
     [80, 28],
   ];
-  const ev = dispatch(day, route),
+  const ev = dispatch(day, route, s.local),
     fare = s.town === route ? 0 : passage;
   const known = names
     .filter((i) => total(s, i) > 0)
@@ -1045,7 +1095,7 @@ function map() {
       '<div class="split townLabel"><strong>' +
       t.name +
       "</strong><small>" +
-      weather(day, route) +
+      weather(day, route, s.local) +
       " · Day " +
       day +
       "</small></div>" +
@@ -1059,6 +1109,7 @@ function map() {
       (ev
         ? '<div class="dispatch">' + ev.headline + " · " + ev.text + "</div>"
         : "") +
+      localReport(s.local.shifts[route], "Local trade · Day " + day) +
       sub("Imports") +
       note(t.tip) +
       sub("Local products") +
@@ -1124,6 +1175,10 @@ function closing() {
         ? row("Estate debt", money(s.debt))
         : row("Upkeep at closing", money(upkeep))) +
       (s.loan ? row("Credit owed", money(s.loan)) : "") +
+      (end
+        ? recovery(s.records[0]) +
+          localReport(s.records[0]?.shifts, towns[s.town].name + " · Tomorrow")
+        : "") +
       btn("gazette", "Read the Gazette", 0, "link") +
       sub("Tomorrow’s trade") +
       note(

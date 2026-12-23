@@ -93,7 +93,7 @@ export function harbour(state: () => State) {
         time,
         portrait: portrait.matches,
         town: s.town,
-        weather: weather(s.day, s.town),
+        weather: weather(s.day, s.town, s.local),
         daylight: s.elapsed / duration,
         tap,
         order,

@@ -167,3 +167,51 @@ test("an empty shop can borrow even if upkeep is outstanding", () => {
   assert.ok(!finance(s, "borrow", 100));
   assert.ok(buy(s, 0, 1));
 });
+
+test("local scarcity survives reload, changes the next quote and fades away from town", () => {
+  const s = create(),
+    control = create();
+  delete s.local;
+  const old = restore(s);
+  assert.equal(market(old, 0), 7);
+  assert.ok(buy(old, 0, 5));
+  closeDay(old);
+  closeDay(old);
+  const resumed = restore(JSON.parse(JSON.stringify(old)));
+  assert.equal(resumed.records[0].shifts[0], 30);
+  assert.ok(travel(resumed, 0));
+  next(control, 0);
+  assert.ok(market(resumed, 0) > market(control, 0));
+  assert.ok(supply(resumed, 0) < supply(control, 0));
+  resumed.phase = "open";
+  next(resumed, 1);
+  assert.equal(resumed.local.shifts[0][0], 18);
+  assert.equal(resumed.local.shifts[1][0], 0);
+  assert.equal(resumed.records[1].shifts[0], 30);
+  for (let i = 0; i < 8; i++) next(resumed, 1);
+  assert.equal(resumed.local.shifts[0][0], 0);
+});
+
+test("closing checks out the last delivery and ends only the current frost", () => {
+  const s = create();
+  next(s, 4);
+  assert.ok(pickUp(s, 0, 0, 0));
+  closeDay(s);
+  assert.equal(s.records[0].shifts[0], -6);
+  assert.match(s.records[0].resolvedEvent, /Frost/);
+  assert.equal(dispatch(3, 4, s.local), undefined);
+  assert.ok(dispatch(3, 0, s.local));
+  assert.ok(dispatch(21, 4, s.local));
+  assert.ok(travel(s, 4));
+  assert.ok(supply(s, 0) >= 6);
+});
+
+test("two net purchases clear a harvest surplus but one keeps it active", () => {
+  for (const units of [1, 2]) {
+    const s = create();
+    for (let day = 2; day <= 5; day++) next(s, 2);
+    assert.ok(buy(s, 13, units));
+    closeDay(s);
+    assert.equal(Boolean(dispatch(6, 2, s.local)), units === 1);
+  }
+});

@@ -150,16 +150,17 @@ const events = [
 ];
 // A second dispatch starts as the previous one expires. The same forecast
 // is used by the newspaper, destination map, market and supplier.
-export function dispatch(day: number, town: number) {
+type LocalMarkets = { shifts: number[][]; resolved: number[] };
+export function dispatch(day: number, town: number, local?: LocalMarkets) {
   const index = Math.floor((day - 1) / 2);
   return [index, index - 1]
     .filter((i) => i >= 0 && day <= 2 * i + 3)
     .map((i) => ({ ...events[i % events.length], ends: i * 2 + 3 }))
-    .find((e) => e.town === town);
+    .find((e) => e.town === town && e.ends !== local?.resolved[town]);
 }
-export function weather(day: number, town: number) {
+export function weather(day: number, town: number, local?: LocalMarkets) {
   return (
-    dispatch(day, town)?.sky ??
+    dispatch(day, town, local)?.sky ??
     [
       ["Haze", "Breezy", "Sunshine"],
       ["Fog", "Showers", "Sea wind"],
@@ -169,19 +170,23 @@ export function weather(day: number, town: number) {
     ][town][(day + town) % 3]
   );
 }
-function impact(day: number, town: number, id: number) {
-  const news = dispatch(day, town);
+function impact(day: number, town: number, id: number, local?: LocalMarkets) {
+  const news = dispatch(day, town, local);
   return news?.items.includes(id) ? news.factor : 1;
 }
-function quote(day: number, town: number, id: number) {
+function quote(day: number, town: number, id: number, local?: LocalMarkets) {
   const base = goods[id].value[town];
   const seasonal =
     day <= 1 ? 1 : 1 + Math.sin(day * 1.6 + id * 2.2 + town) * 0.115;
-  return Math.max(2, Math.round(base * seasonal * impact(day, town, id)));
+  const scarcity = (local?.shifts[town][id] ?? 0) / 100;
+  return Math.max(
+    2,
+    Math.round(base * seasonal * impact(day, town, id, local) * (1 + scarcity)),
+  );
 }
-const series = (day: number, town: number) => ({
+const series = (day: number, town: number, local?: LocalMarkets) => ({
   day,
-  values: goods.map((_, i) => quote(day, town, i)),
+  values: goods.map((_, i) => quote(day, town, i, local)),
 });
 export type Receipt = {
   id: number;
@@ -198,6 +203,8 @@ export type RecordDay = {
   sales?: Receipt[];
   orders?: Order[];
   fees?: number;
+  shifts?: number[];
+  resolvedEvent?: string;
 };
 type Order = { id: number; n: number; price: number };
 function initial() {
@@ -227,6 +234,7 @@ function initial() {
     history: [] as Receipt[],
     records: [] as RecordDay[],
     pressure: towns.map(blank),
+    local: { shifts: towns.map(blank), resolved: towns.map(() => 0) },
     reserve: blank(),
     auto: [false, false, false],
     missed: blank(),
@@ -289,12 +297,15 @@ export const wholesale = (s: State, i: number) =>
     ),
   );
 export function supply(s: State, i: number) {
-  const change = impact(s.day, s.town, i);
+  const change = impact(s.day, s.town, i, s.local);
   const quantity = goods[i].home === s.town ? 15 : 6;
   return Math.max(
     0,
-    Math.floor(quantity * (change < 1 ? 2 : change > 1 ? 0.5 : 1)) -
-      s.bought[i],
+    Math.floor(
+      quantity *
+        (change < 1 ? 2 : change > 1 ? 0.5 : 1) *
+        (1 - s.local.shifts[s.town][i] / 100),
+    ) - s.bought[i],
   );
 }
 export function available(s: State, id: number) {
@@ -457,6 +468,29 @@ export function checkout(s: State, basket: Basket) {
   return true;
 }
 export const net = (s: State) => Math.round(s.takings - s.expenses - s.fees);
+// Keep local scarcity separate from the existing customer fatigue counter.
+// Settle after the last basket so an item only counts once it has been paid for.
+function settleMarkets(s: State) {
+  const netBought = s.bought.map((n, i) => n - s.sold[i]);
+  const event = dispatch(s.day, s.town, s.local);
+  let resolvedEvent: string | undefined;
+  if (event && event.ends > s.day) {
+    const flow = event.items.reduce((sum, i) => sum + netBought[i], 0);
+    if (event.factor > 1 ? flow <= -1 : flow >= 2) {
+      s.local.resolved[s.town] = event.ends;
+      resolvedEvent = event.headline;
+    }
+  }
+  s.local.shifts = s.local.shifts.map((values, town) =>
+    values.map((prior, i) => {
+      const trade = town === s.town ? netBought[i] : 0;
+      const shift = Math.trunc(prior * 0.6) + 6 * trade;
+      return Math.max(-30, Math.min(30, shift));
+    }),
+  );
+  return { shifts: [...s.local.shifts[s.town]], resolvedEvent };
+}
+
 export function closeDay(s: State) {
   if (s.phase !== "open") return;
   for (const b of [...s.baskets]) checkout(s, b);
@@ -466,6 +500,7 @@ export function closeDay(s: State) {
   s.loan += upkeep - paid;
   s.fees += upkeep;
   s.records.unshift({
+    ...settleMarkets(s),
     day: s.day,
     town: s.town,
     gross: s.takings,
@@ -484,7 +519,7 @@ export function travel(s: State, town: number) {
   s.cash -= fee;
   s.fees = fee;
   s.day++;
-  s.visits[town].push(series(s.day, town));
+  s.visits[town].push(series(s.day, town, s.local));
   if (s.visits[town].length > 60) s.visits[town].shift();
   s.town = town;
   s.seen[town] = s.day;
